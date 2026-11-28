@@ -21,11 +21,12 @@ def read_manifest(patch_dir):
 def read_sites(patch_dir):
     with open(os.path.join(patch_dir, "sites")) as f:
         for line in f:
-            name, addr, old = line.split()
+            name, addr, old, *kind = line.split()
+            data = kind == ["data"]
             if old.startswith("free:"):
-                yield name, int(addr, 16), int(old[5:])
+                yield name, int(addr, 16), int(old[5:]), data
             else:
-                yield name, int(addr, 16), bytes.fromhex(old)
+                yield name, int(addr, 16), bytes.fromhex(old), data
 
 
 def load_segments(data):
@@ -39,10 +40,10 @@ def load_segments(data):
     return segs
 
 
-def file_offset(segs, addr, size):
+def file_offset(segs, addr, size, data):
     for vaddr, off, filesz, flags in segs:
         if vaddr <= addr and addr + size <= vaddr + filesz:
-            if not flags & 1:
+            if not data and not flags & 1:
                 refuse(f"site {addr:#010x} is not in an executable segment")
             return off + addr - vaddr
     refuse(f"site {addr:#010x} size {size} is outside every loaded segment")
@@ -57,10 +58,10 @@ def run(*cmd):
 def assemble(patch_dir, sites, work):
     obj, elf = os.path.join(work, "patch.o"), os.path.join(work, "patch.elf")
     run("as", "--32", "-o", obj, os.path.join(patch_dir, "patch.s"))
-    starts = [f"--section-start=.{name}={addr:#x}" for name, addr, _ in sites]
+    starts = [f"--section-start=.{name}={addr:#x}" for name, addr, _, _ in sites]
     run("ld", "-m", "elf_i386", "-e", "0", "-o", elf, *starts, obj)
     code = {}
-    for name, _, _ in sites:
+    for name, _, _, _ in sites:
         out = os.path.join(work, name + ".bin")
         run("objcopy", "-O", "binary", "-j", "." + name, elf, out)
         with open(out, "rb") as f:
@@ -93,9 +94,9 @@ def main():
     segs = load_segments(orig)
     patched = bytearray(orig)
     labels = {}
-    for name, addr, old in sites:
+    for name, addr, old, data in sites:
         new = code[name]
-        off = file_offset(segs, addr, len(new))
+        off = file_offset(segs, addr, len(new), data)
         have = orig[off:off + len(new)]
         if isinstance(old, int):
             if len(new) > old:

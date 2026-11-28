@@ -12,7 +12,6 @@ typedef void SDL_Window;
 static FILE *out;
 static long frames, dump_at = -1;
 static double last, t0;
-static int vp_logged;
 static float period;
 
 #define AT(base, off, type) (*(type *)((char *)(base) + (off)))
@@ -52,9 +51,28 @@ static FILE *log_file(void)
 
 #define NEXT(name) static __typeof__(name) *real; if (!real) real = dlsym(RTLD_NEXT, #name)
 
+static void log_sdl(void)
+{
+	void (*version)(uint8_t *) = dlsym(RTLD_DEFAULT, "SDL_GetVersion");
+	uint8_t v[3] = {0};
+	char line[512], path[512] = "?";
+	FILE *maps = fopen("/proc/self/maps", "r");
+	while (maps && fgets(line, sizeof line, maps))
+		if (strstr(line, "libSDL2") && sscanf(line, "%*s %*s %*s %*s %*s %511s", path) == 1)
+			break;
+	if (maps)
+		fclose(maps);
+	if (version)
+		version(v);
+	fprintf(log_file(), "[sdl] version=%d.%d.%d path=%s\n", v[0], v[1], v[2], path);
+}
+
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint32_t flags)
 {
 	NEXT(SDL_CreateWindow);
+	static int logged;
+	if (!logged++)
+		log_sdl();
 	fprintf(log_file(), "[window] w=%d h=%d flags=0x%x\n", w, h, flags);
 	return real(title, x, y, w, h, flags);
 }
@@ -76,9 +94,14 @@ void SDL_SetWindowSize(SDL_Window *win, int w, int h)
 
 void glViewport(int x, int y, int w, int h)
 {
+	static int seen[256][4], nseen;
 	NEXT(glViewport);
-	if (vp_logged < 400 && frames % 300 == 0) {
-		vp_logged++;
+	int i = 0;
+	while (i < nseen && (seen[i][0] != x || seen[i][1] != y || seen[i][2] != w || seen[i][3] != h))
+		i++;
+	if (i == nseen && nseen < 256) {
+		seen[nseen][0] = x, seen[nseen][1] = y, seen[nseen][2] = w, seen[nseen][3] = h;
+		nseen++;
 		fprintf(log_file(), "[viewport] frame=%ld x=%d y=%d w=%d h=%d\n", frames, x, y, w, h);
 	}
 	real(x, y, w, h);
@@ -212,9 +235,9 @@ static void sim_state(void)
 	if (ent)
 		cam = ((void *(*)(void *, void *))COMPONENT_FN)(ent, *(void **)CAMERA_TYPE);
 	if (cam) {
-		float *m = &AT(cam, 0xb0, float), *s = &AT(cam, 0x130, float);
-		fprintf(out, "[camera] n=%ld w=%d h=%d fov=%.4f m00=%.5f m11=%.5f sim_m00=%.5f sim_m11=%.5f\n", frames,
-			AT(cam, 0x78, int), AT(cam, 0x7c, int), AT(cam, 0x74, float), m[0], m[5], s[0], s[5]);
+		float *m = &AT(cam, 0xb0, float), *s = &AT(cam, 0x130, float), *si = &AT(cam, 0x170, float);
+		fprintf(out, "[camera] n=%ld w=%d h=%d fov=%.4f m00=%.5f m11=%.5f sim_m00=%.5f sim_m11=%.5f sim_inv_m00=%.5f\n",
+			frames, AT(cam, 0x78, int), AT(cam, 0x7c, int), AT(cam, 0x74, float), m[0], m[5], s[0], s[5], si[0]);
 	}
 }
 

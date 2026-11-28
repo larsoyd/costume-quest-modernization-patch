@@ -1,0 +1,37 @@
+# How it works
+
+Costume Quest draws its 3D world with a vertical field of view that stays fixed, so a wider window already shows more to the sides (Hor+). What breaks on ultrawide screens is everything layered on top of the world: the menus, the HUD, speech bubbles, battle menus and the mouse.
+
+## What goes wrong without the fix
+
+The interface is made of Flash movies authored for a 1280x720 stage. On a window wider than 16:9 the game lets each movie fill the whole window and crops the top and bottom of the stage. That has four visible effects:
+
+- Menus and the HUD lose their top and bottom edges and are scaled up.
+- Battle menus and speech bubbles drift away from the character they belong to, because the game converts a character's screen position into stage units as if the stage were exactly as wide as the window.
+- Some screens, such as the battle card, already centre a 16:9 frame, and their markers land toward the middle of the screen instead of on the character.
+- The game decides what the player can see (used for things like characters walking back onto their path out of sight) with a camera fixed to 16:9, so the extra width at the sides counts as off screen.
+
+## What the fix changes
+
+Every change is a small rewrite of the executable, checked against the expected original bytes before anything is written.
+
+| change | effect |
+| --- | --- |
+| UI frame | On windows wider than 16:9 each Flash movie gets a centred 16:9 viewport, the same picture you see on a 16:9 screen. The game's own copy of the viewport is restored right after, so nothing persists into the next frame. |
+| UI renderer | Lets the renderer accept a viewport narrower than the window instead of falling back to the full window. |
+| Mouse | Shifts the mouse position into that centred frame before Flash sees it, so clicks and hover land where the menu is drawn. |
+| Speech bubbles and markers | Converts screen positions into the centred frame with the real width of the window, so they stay on the character. |
+| Battle menus | The same conversion for battle actors and the action menu. |
+| Visibility | The game's visibility camera uses the real window aspect once it is wider than 16:9. |
+
+On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The new code lives in two functions of the executable that nothing calls, which the build tool checks for size.
+
+## What it does not change
+
+- The 3D field of view. It is already correct on wide screens.
+- The frame rate. Gameplay is drawn once per game tick, which is 30 per second. Menus and the pause screen run at the display rate. Running the game logic faster keeps the game speed in testing, but collisions change with the tick length and the player got stuck in one spot at 120 ticks per second. That is not safe to ship.
+- Cutscenes. They are rendered in game and already fill the full width. There are no pre-rendered videos.
+
+## Building the patch
+
+`patches/<target>/patch.s` holds the new code, `sites` lists where it goes with the expected original bytes, and `tools/build_patch.py` assembles it with GNU as and ld, checks every site and cave size, and writes `changes.tsv` and the checksums in `manifest`. The installers only read `manifest` and `changes.tsv`.

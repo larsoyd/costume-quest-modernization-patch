@@ -6,7 +6,6 @@ refuse() { printf 'refused: %s\n' "$*" >&2; exit 2; }
 
 [ $# -ge 8 ] || refuse "usage: run.sh GAME_DIR EXE_REL BINARY OUT_DIR SECONDS WIDTH HEIGHT HZ [SAVE_DIR]"
 game=$1 exe_rel=$2 binary=$3 out=$4 secs=$5 w=$6 h=$7 hz=$8 saves=${9:-}
-here=$(cd "$(dirname "$0")" && pwd)
 probe=${CQ_PROBE_SO:-}
 [ -d "$game" ] || refuse "game dir missing path=$game"
 [ -f "$binary" ] || refuse "binary missing path=$binary"
@@ -42,8 +41,10 @@ chmod +x "$root/$exe_rel"
 echo "${CQ_APPID:?CQ_APPID required}" > "$root/$exe_dir/steam_appid.txt"
 ln -s "$HOME/.steam" "$work/user/.steam"
 [ -n "$saves" ] && cp -r "$saves" "$work/user/.local/share/doublefine"
+set_res=0
 for opt in "$work"/user/.local/share/doublefine/*/options.sav; do
   [ -f "$opt" ] || continue
+  set_res=1
   python3 -I - "$opt" "$w" "$h" <<'PY' || refuse "cannot set resolution in $opt"
 import re, struct, sys
 path, w, h = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -56,6 +57,7 @@ open(path, "wb").write(head[:8] + struct.pack("<I", len(body)) + body)
 PY
   log "options=$opt res=${w}x$h"
 done
+[ "$set_res" = 1 ] || refuse "no options.sav under SAVE_DIR to set the resolution in"
 
 cat > "$work/asound.conf" <<'A'
 pcm.!default { type null }
@@ -83,13 +85,25 @@ env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" \
   PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent ALSA_CONFIG_PATH="$work/asound.conf" \
   SDL_AUDIODRIVER=dummy KDE_DEBUG=1 SteamAppId="$CQ_APPID" SteamGameId="$CQ_APPID" \
   CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" CQ_PROBE_LUA="$out/lua.req" CQ_PROBE_SAVES="$work/saves" \
-  setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$2" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
+  setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$(($2 + 30))" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
     $9 env LD_PRELOAD="$7" "./$8"' \
   _ "$root" "$secs" "$w" "$h" "$hz" "" "$probe" "$exe_rel" "${CQ_RUNTIME:-}" \
   > "$out/stdout.log" 2>&1 &
 pid=$!
 pgid=$(ps -o pgid= -p "$pid" | tr -d ' ')
 log "pid=$pid pgid=$pgid secs=$secs res=${w}x$h hz=$hz"
+game_name=$(basename "$exe_rel" | cut -c1-15)
+(
+  sleep "$secs"
+  ps -eo pid=,ppid=,comm= | awk -v root="$pid" -v n="$game_name" '
+    { parent[$1] = $2; name[$1] = $3 }
+    END { for (p in name) { q = p; while (q in parent && q != root && q > 1) q = parent[q]; if (q == root && name[p] == n) print p } }' |
+  while read -r p; do
+    echo "[run] stop game pid=$p"
+    touch "$out/.stopped"
+    kill -TERM "$p"
+  done
+) &
 if [ -n "${CQ_INPUT:-}" ]; then
   disp=
   for _ in $(seq 100); do
@@ -99,14 +113,20 @@ if [ -n "${CQ_INPUT:-}" ]; then
   done
   [ -n "$disp" ] || refuse "gamescope xwayland display not found"
   log "display=$disp input=$CQ_INPUT"
-  DISPLAY=$disp CQ_OUT=$out timeout "$secs" bash "$CQ_INPUT" > "$out/input.log" 2>&1 &
+  DISPLAY=$disp CQ_OUT=$out CQ_W=$w CQ_H=$h timeout "$secs" bash "$CQ_INPUT" > "$out/input.log" 2>&1 &
 fi
 wait "$pid"
 rc=$?
 pgid=
 log "exit=$rc"
-crashes=$(coredumpctl list --since "$start" --no-legend 2>/dev/null | grep -cE 'Cq|Xwayland')
-log "crashes=$crashes"
+crashes=$(coredumpctl list --since "$start" --no-legend 2>/dev/null)
+while read -r line; do [ -n "$line" ] && log "crash $line"; done <<< "$crashes"
+game_crashes=$(grep -c "$game_name" <<< "$crashes")
+# headless gamescope segfaults when its client exits, which is noise here
+log "crashes=$(grep -c . <<< "$crashes") game_crashes=$game_crashes"
+[ "$game_crashes" -eq 0 ] || { log "FAIL game crashed"; exit 4; }
+[ -f "$out/.stopped" ] || { log "FAIL game exited before the deadline"; exit 5; }
+rc=0
 frames=$(grep -c '^\[frame\]' "$out/probe.log" 2>/dev/null)
 log "frames=${frames:-0}"
 cloud_after=$(cloud_sum)

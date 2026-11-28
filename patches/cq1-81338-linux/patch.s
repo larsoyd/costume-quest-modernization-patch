@@ -12,6 +12,10 @@
 	call	sim_aspect
 	.fill	3, 1, 0x90
 
+	.section .sim_aspect_inv,"ax"
+	call	sim_aspect
+	.fill	3, 1, 0x90
+
 	.section .mouse_x,"ax"
 	call	mouse_x
 	nop
@@ -30,6 +34,10 @@
 	.section .entity_x,"ax"
 	call	stage_x
 	nop
+
+# library search path becomes runpath so the runtime's own sdl2 is preferred
+	.section .library_path,"a"
+	.long	0x1d
 
 	.section .cave,"ax"
 # give flash a centred 16:9 viewport on wider windows, then restore the original
@@ -56,6 +64,8 @@ flash_viewport:
 	sub	ecx, eax
 	shr	ecx, 1
 	mov	[esi+0x34], ecx
+	mov	edx, [esp+0x64]
+	call	battle_bars
 1:
 	lea	edx, [esi+0x2c]
 	mov	eax, [esi]
@@ -141,3 +151,71 @@ mouse_x:
 	pop	ecx
 	pop	eax
 	ret
+
+# battles sit on a black matte at 16:9, so the side bars go black too
+battle_bars:
+	cmp	byte ptr ds:0x091a5710, 0
+	je	3f
+	pushad
+	mov	ebp, edx
+	mov	edi, ecx
+	sub	esp, 28
+	mov	eax, ds:0x091863c0
+	test	eax, eax
+	jz	1f
+	mov	[esp], eax
+	call	0x08662730
+	test	al, al
+	jnz	2f
+1:
+	xor	ebx, ebx
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	dword ptr [esi+0x2c]
+	push	ebx
+	push	ebx
+	push	ebp
+	call	0x08926c90
+	mov	[esp+12], edi
+	call	0x08926d20
+	add	esp, 32
+	call	clear_black
+	mov	eax, [esi+0x2c]
+	sub	eax, edi
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	edi
+	push	ebx
+	push	eax
+	push	ebp
+	call	0x08926d20
+	add	esp, 32
+	call	clear_black
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	dword ptr [esi+0x2c]
+	push	ebx
+	push	ebx
+	push	ebp
+	call	0x08926d20
+	add	esp, 32
+2:
+	add	esp, 28
+	popad
+3:
+	ret
+
+clear_black:
+	sub	esp, 28
+	mov	[esp], ebp
+	mov	dword ptr [esp+4], offset black
+	mov	dword ptr [esp+8], 1
+	mov	dword ptr [esp+12], 0
+	mov	dword ptr [esp+16], 0
+	call	0x08926020
+	add	esp, 28
+	ret
+
+	.balign	4
+black:
+	.long	0, 0, 0, 0x3f800000
