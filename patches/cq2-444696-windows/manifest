@@ -1,0 +1,7 @@
+GAME=Costume Quest 2, Windows (DirectX 11), Steam app 275180, build 444696
+FOLDER=CostumeQuest2
+ORIGINAL_SHA256=0cf9d435e3602de0aa5fd36b5ced9afddfd0fb6ec353dc8bc790db74ed07afb2
+PATCHED_SHA256=c4236a2fefddbb0089c7720e3c0abb12f2a67b4a3aa01fbad64c6a2d437e54d2
+EXE=CostumeQuest2.exe
+BACKUP=CostumeQuest2.exe.cqwide-original
+CHANGES=changes.tsv

@@ -1,0 +1,10 @@
+flash	0x004863a1	8b46508b088b1183c02c508b4250ffd0
+size_rule	0x0048cbfd	7506
+sim	0x00502e26	d9053c3bc100
+sim_inv	0x00502e65	d9053c3bc100
+mouse	0x0047e130	8b45f8d9ee
+entity	0x0073c974	dc0dc831bc00
+battle_a	0x007f51c7	dc0dc831bc00
+battle_b	0x007f52e3	dc0dc831bc00
+dll_flags	0x00400176	4081	data
+cave	0x00b0d190	free:2194
