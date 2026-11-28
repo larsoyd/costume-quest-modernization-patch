@@ -1,4 +1,4 @@
-# <p align="center">Costume Quest - Ultrawide Fix</p>
+# <p align="center">Costume Quest - Ultrawide Fix (Linux/Windows)</p>
 
 <table align="center">
   <tr><td align="center">
