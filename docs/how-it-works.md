@@ -29,11 +29,6 @@ Every change is a small rewrite of the executable, checked against the expected 
 
 On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The library path and the display mode lookup apply at every size. The new code lives in two functions of the executable that nothing calls, which the build tool checks for size.
 
-## What it does not change
-
-- The 3D field of view. It is already correct on wide screens.
-- The frame rate. Gameplay is drawn once per game tick, which is 30 per second. Menus and the pause screen run at the display rate. Running the game logic faster keeps the game speed in testing, but collisions change with the tick length and the player got stuck in one spot at 120 ticks per second. That is not safe to ship.
-- Cutscenes. They are rendered in game and already fill the full width. The Linux build has no video player and no pre-rendered videos.
 
 ## Building the patch
 
