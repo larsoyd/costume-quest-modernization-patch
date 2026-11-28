@@ -1,0 +1,72 @@
+name: ci
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: draft release tag to attach the archives to
+        required: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: lint
+        run: shellcheck -S warning -x install.sh uninstall.sh lib/common.sh tests/*.sh tests/runtime/*.sh tests/unit/*.sh
+      - name: installer tests
+        run: bash tests/test_install.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: engine tests
+        run: go vet ./... && go test ./...
+      - name: change tables are word aligned
+        run: |
+          set -euo pipefail
+          for t in patches/*/changes.tsv; do
+            awk -F'\t' 'NF != 4 || ($1 % 4) != 0 { print FILENAME ": " NR; bad = 1 } END { exit bad }' "$t"
+            echo "[ci] table=$t rows=$(wc -l < "$t")"
+          done
+  release:
+    needs: test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: build
+        run: |
+          set -euo pipefail
+          name=CostumeQuest-WidescreenFix
+          mkdir -p dist/linux/$name dist/windows/$name
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/linux/$name/cq-widescreen ./cmd/cq-widescreen
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/windows/$name/cq-widescreen.exe ./cmd/cq-widescreen
+          cp -r install.sh uninstall.sh lib patches LICENSE README.md dist/linux/$name/
+          cp LICENSE README.md dist/windows/$name/
+          tar -C dist/linux -czf dist/$name-linux.tar.gz $name
+          (cd dist/windows && zip -qr ../$name-windows.zip $name)
+          (cd dist && sha256sum $name-linux.tar.gz $name-windows.zip | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/*.*
+      - name: attach to draft release
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release }}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber
