@@ -20,11 +20,15 @@ ulimit -c 0
 [ "$(ulimit -c)" = 0 ] || refuse "core limit is not 0"
 export KDE_DEBUG=1
 
-mkdir -p "$out"
-work=$(mktemp -d "/tmp/claude-$UID/cqrun.XXXXXX")
+mkdir -p "$out" "/tmp/cqrun-$UID"
+work=$(mktemp -d "/tmp/cqrun-$UID/run.XXXXXX")
 root="$work/game"
 mkdir -p "$root" "$work/user/.local/share" "$work/rt" "$work/cfg" "$work/cache" "$work/saves"
-cp -p "$cloud"/. "$work/saves" -r
+if [ -n "${CQ_SEED_SAVES:-}" ] && [ -d "$CQ_SEED_SAVES" ]; then
+  cp -p "$CQ_SEED_SAVES"/. "$work/saves" -r
+else
+  cp -p "$cloud"/. "$work/saves" -r
+fi
 chmod 700 "$work/rt"
 for e in "$game"/*; do
   [ "$e" = "$game/$exe_rel" ] && continue
@@ -80,13 +84,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mkdir -p "$out/marks"
+sock="$out/probe.sock"
+rm -f "$sock" "$out/.stopped" "$out/.driver_rc"
 start=$(date '+%Y-%m-%d %H:%M:%S')
 env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" \
   XDG_RUNTIME_DIR="$work/rt" XDG_CONFIG_HOME="$work/cfg" XDG_CACHE_HOME="$work/cache" \
   XDG_DATA_HOME="$work/user/.local/share" \
   PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent ALSA_CONFIG_PATH="$work/asound.conf" \
   SDL_AUDIODRIVER=dummy KDE_DEBUG=1 SteamAppId="$CQ_APPID" SteamGameId="$CQ_APPID" \
-  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" CQ_PROBE_LUA="$out/lua.req" CQ_PROBE_SAVES="$work/saves" \
+  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" \
+  CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" \
+  CQ_PROBE_LUA="$out/lua.req" CQ_PROBE_SAVES="$work/saves" CQ_PROBE_MARKS="$out/marks" \
+  CQ_PROBE_GOTO="${CQ_GOTO:-}" CQ_PROBE_SOCK="$sock" CQ_PROBE_VPAD="${CQ_VPAD:-0}" \
   setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$(($2 + 30))" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
     $9 env LD_PRELOAD="$7" "./$8"' \
   _ "$root" "$secs" "$w" "$h" "$hz" "" "$probe" "$exe_rel" "${CQ_RUNTIME:-}" \
@@ -95,8 +105,7 @@ pid=$!
 pgid=$(ps -o pgid= -p "$pid" | tr -d ' ')
 log "pid=$pid pgid=$pgid secs=$secs res=${w}x$h hz=$hz"
 game_name=$(basename "$exe_rel" | cut -c1-15)
-(
-  sleep "$secs"
+stop_game() {
   ps -eo pid=,ppid=,comm= | awk -v root="$pid" -v n="$game_name" '
     { parent[$1] = $2; name[$1] = $3 }
     END { for (p in name) { q = p; while (q in parent && q != root && q > 1) q = parent[q]; if (q == root && name[p] == n) print p } }' |
@@ -105,8 +114,26 @@ game_name=$(basename "$exe_rel" | cut -c1-15)
     touch "$out/.stopped"
     kill -TERM "$p"
   done
+}
+(
+  sleep "$secs"
+  [ -f "$out/.stopped" ] || stop_game
 ) &
-if [ -n "${CQ_INPUT:-}" ]; then
+timer_pid=$!
+
+driver_pid=
+if [ -n "${CQ_DRIVER:-}" ]; then
+  log "driver=$CQ_DRIVER sock=$sock"
+  (
+    CQ_SOCK="$sock" CQ_OUT="$out" CQ_W="$w" CQ_H="$h" CQ_HZ="$hz" \
+      timeout "$secs" bash -c "$CQ_DRIVER" > "$out/driver.log" 2>&1
+    drc=$?
+    echo "$drc" > "$out/.driver_rc"
+    touch "$out/.stopped"
+    stop_game
+  ) &
+  driver_pid=$!
+elif [ -n "${CQ_INPUT:-}" ]; then
   disp=
   for _ in $(seq 100); do
     disp=$(grep -o 'Starting Xwayland on :[0-9]*' "$out/stdout.log" 2>/dev/null | grep -o ':[0-9]*$')
@@ -117,8 +144,11 @@ if [ -n "${CQ_INPUT:-}" ]; then
   log "display=$disp input=$CQ_INPUT"
   DISPLAY=$disp CQ_OUT=$out CQ_W=$w CQ_H=$h timeout "$secs" bash "$CQ_INPUT" > "$out/input.log" 2>&1 &
 fi
+
 wait "$pid"
 rc=$?
+kill "$timer_pid" 2>/dev/null || true
+[ -n "$driver_pid" ] && wait "$driver_pid" 2>/dev/null || true
 pgid=
 log "exit=$rc"
 crashes=$(coredumpctl list --since "$start" --no-legend 2>/dev/null)
@@ -129,6 +159,11 @@ log "crashes=$(grep -c . <<< "$crashes") game_crashes=$game_crashes"
 [ "$game_crashes" -eq 0 ] || { log "FAIL game crashed"; exit 4; }
 [ -f "$out/.stopped" ] || { log "FAIL game exited before the deadline"; exit 5; }
 rc=0
+if [ -f "$out/.driver_rc" ]; then
+  drc=$(cat "$out/.driver_rc")
+  log "driver_rc=$drc"
+  [ "$drc" -eq 0 ] || rc=$drc
+fi
 frames=$(grep -c '^\[frame\]' "$out/probe.log" 2>/dev/null)
 log "frames=${frames:-0}"
 cloud_after=$(cloud_sum)

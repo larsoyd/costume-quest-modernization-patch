@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+import argparse
+import math
+import os
+import socket
+import sys
+import time
+
+import numpy as np
+
+# SDL2 gamecontroller button indices
+BTN_A = 0
+BTN_B = 1
+BTN_X = 2
+BTN_Y = 3
+BTN_BACK = 4
+BTN_START = 6
+BTN_DPAD_UP = 11
+BTN_DPAD_DOWN = 12
+BTN_DPAD_LEFT = 13
+BTN_DPAD_RIGHT = 14
+
+AXIS_LX = 0
+AXIS_LY = 1
+
+KEY_RETURN = (40, 13)
+KEY_ESC = (41, 27)
+
+
+def parse_kv(line):
+    parts = line.strip().split()
+    ok = parts[0] == "ok" if parts else False
+    kv = {}
+    for p in parts[1:]:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            kv[k] = v
+    return ok, kv, line.strip()
+
+
+def read_ppm(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    _, w, h, _, pixels = data.split(maxsplit=4)
+    return np.frombuffer(pixels, np.uint8).reshape(int(h), int(w), 3)
+
+
+class ProbeClient:
+    def __init__(self, sock_path, connect_timeout=30.0):
+        self.sock_path = sock_path
+        self.sock = None
+        self.buf = b""
+        deadline = time.monotonic() + connect_timeout
+        while time.monotonic() < deadline:
+            if os.path.exists(sock_path):
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.settimeout(15.0)
+                try:
+                    s.connect(sock_path)
+                    self.sock = s
+                    break
+                except OSError:
+                    s.close()
+            time.sleep(0.05)
+        if not self.sock:
+            raise TimeoutError(f"could not connect to {sock_path}")
+
+    def close(self):
+        if self.sock:
+            try:
+                self.sock.close()
+            finally:
+                self.sock = None
+
+    def cmd(self, text):
+        self.sock.sendall((text + "\n").encode("utf-8"))
+        while b"\n" not in self.buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise EOFError("probe socket closed")
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.decode("utf-8", errors="replace")
+
+    def status(self):
+        ok, kv, raw = parse_kv(self.cmd("status"))
+        if not ok:
+            raise RuntimeError(f"status failed: {raw}")
+        out = {}
+        for k, v in kv.items():
+            if k in ("frame", "movies", "is_gamepad", "vpad", "in_world", "paused", "cutscene") or k.endswith("_tick"):
+                out[k] = int(v)
+            else:
+                out[k] = float(v)
+        return out
+
+    def wait_frames(self, n):
+        ok, kv, raw = parse_kv(self.cmd(f"wait_frames {n}"))
+        if not ok:
+            raise RuntimeError(f"wait_frames failed: {raw}")
+        return int(kv.get("frame", 0))
+
+    def dump(self, path):
+        ok, kv, raw = parse_kv(self.cmd(f"dump {path}"))
+        if not ok:
+            raise RuntimeError(f"dump failed: {raw}")
+        return int(kv["w"]), int(kv["h"]), int(kv["frame"]), kv["path"]
+
+    def lua(self, code):
+        raw = self.cmd("lua " + code.replace("\n", " "))
+        ok = raw.startswith("ok ")
+        res = raw.split("res=", 1)[1] if "res=" in raw else raw
+        return ok, res
+
+    def tap_pad(self, btn, hold=4, settle=4):
+        self.cmd(f"pad_btn {btn} 1")
+        self.wait_frames(hold)
+        self.cmd(f"pad_btn {btn} 0")
+        self.wait_frames(settle)
+
+    def tap_key(self, scancode, sym, hold=4, settle=4):
+        self.cmd(f"key {scancode} {sym} 1")
+        self.wait_frames(hold)
+        self.cmd(f"key {scancode} {sym} 0")
+        self.wait_frames(settle)
+
+    def pad_attach(self, attached):
+        ok, kv, raw = parse_kv(self.cmd(f"pad_attach {1 if attached else 0}"))
+        if not ok:
+            raise RuntimeError(f"pad_attach failed: {raw}")
+        return kv
+
+    def set_axis(self, axis, val):
+        self.cmd(f"pad_axis {axis} {val}")
+
+    def wait_until(self, pred, timeout=25.0, step_frames=4, label="condition"):
+        deadline = time.monotonic() + timeout
+        last_val = None
+        while time.monotonic() < deadline:
+            last_val = pred()
+            if last_val:
+                return last_val
+            self.wait_frames(step_frames)
+        raise TimeoutError(f"timed out waiting for {label} (last={last_val})")
+
+    def quit(self):
+        try:
+            self.cmd("quit")
+        except OSError:
+            pass
+
+
+def enter_game_from_menu(cli, hz, out_dir):
+    # wait for main menu to settle, then press A through title and continue
+    cli.wait_until(lambda: cli.status().get("frame", 0) > 20, timeout=20.0, label="boot frames")
+    cli.wait_until(lambda: cli.status().get("movies", 0) >= 1, timeout=20.0, label="menu movie")
+    cli.wait_frames(max(15, hz // 3))
+    menu_ppm = os.path.join(out_dir, "menu.ppm")
+    w, h, _, _ = cli.dump(menu_ppm)
+    print(f"[harness] menu_dump w={w} h={h}")
+
+    def in_world():
+        return cli.status().get("in_world", 0) == 1
+
+    for attempt in range(16):
+        if in_world():
+            break
+        cli.tap_pad(BTN_A, hold=max(4, hz // 30), settle=max(15, hz // 3))
+    cli.wait_until(in_world, timeout=25.0, step_frames=max(5, hz // 15), label="world load")
+    # skip any opening cutscene and wait for fade-in
+    for _ in range(10):
+        st = cli.status()
+        if st.get("cutscene", 0) == 0 and st.get("w0_time", 0.0) > 1.5:
+            break
+        if st.get("cutscene", 0) == 1:
+            cli.cmd("skip_cutscenes")
+        cli.wait_frames(max(15, hz // 4))
+    cli.wait_until(lambda: cli.status().get("cutscene", 0) == 0, timeout=15.0, step_frames=max(6, hz // 15), label="cutscene end")
+    cli.wait_frames(max(20, hz // 3))
+
+
+def scenario_battle(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
+    print(f"[harness] loaded mission={mission}")
+
+    # trigger battle if not active yet by moving forward and checking world 3
+    s0 = cli.status()
+    t_start = time.monotonic()
+    w3_moving = False
+    while time.monotonic() - t_start < 15.0:
+        a = cli.status()
+        cli.wait_frames(max(10, hz // 6))
+        b = cli.status()
+        if b.get("w3_tick", 0) > a.get("w3_tick", 0):
+            w3_moving = True
+            break
+        # nudge forward with stick and swing to engage nearby monster if in suburbs
+        cli.set_axis(AXIS_LY, -28000)
+        cli.wait_frames(max(10, hz // 6))
+        cli.set_axis(AXIS_LY, 0)
+        cli.tap_pad(BTN_X, hold=max(3, hz // 30), settle=max(6, hz // 15))
+
+    s1 = cli.status()
+    n_frames = max(60, hz)
+    cli.wait_frames(n_frames)
+    s2 = cli.status()
+    dt = max(1e-6, s2["t"] - s1["t"])
+    swap_hz = (s2["frame"] - s1["frame"]) / dt
+    w0_hz = (s2.get("w0_tick", 0) - s1.get("w0_tick", 0)) / dt
+    w3_hz = (s2.get("w3_tick", 0) - s1.get("w3_tick", 0)) / dt
+    w3_period = s2.get("w3_period", 0.0)
+    w, h, _, _ = cli.dump(os.path.join(out_dir, "battle.ppm"))
+    print(
+        f"[metric] battle w3_moving={int(w3_moving)} swap_hz={swap_hz:.1f} "
+        f"w0_hz={w0_hz:.1f} w3_hz={w3_hz:.1f} w3_period={w3_period:.6f} dump={w}x{h}"
+    )
+    ok_rate = w3_period > 0 and abs((1.0 / w3_period) - hz) <= max(2.0, hz * 0.05)
+    print(f"[assert] battle_world_rate result={'PASS' if ok_rate else 'FAIL'} target_hz={hz} w3_cfg_hz={1.0/w3_period if w3_period else 0:.1f}")
+    return 0 if ok_rate else 1
+
+
+def scenario_house2(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
+    print(f"[harness] loaded mission={mission}")
+
+    def sib_pos():
+        ok_p, res = cli.lua(
+            "local m = game.GetActiveMission() "
+            "local s = m and m.sibling or game.FindEntity('Reynold') or game.FindEntity('Wren') "
+            "if not s then return 'none' end "
+            "local x,y,z = game.GetAbsPosition(s) "
+            "return string.format('%.3f,%.3f,%.3f', x, y, z)"
+        )
+        if not ok_p or res == "none" or "," not in res:
+            return None
+        return tuple(float(v) for v in res.split(","))
+
+    pos0 = sib_pos()
+    print(f"[harness] sibling_start={pos0}")
+    # advance dialogue lines and monitor sibling climb onto porch
+    samples = []
+    max_step = 0.0
+    prev = pos0
+    step_f = max(2, hz // 30)
+    for i in range(60):
+        if i % 6 == 0:
+            cli.tap_pad(BTN_A, hold=max(2, hz // 45), settle=step_f)
+        else:
+            cli.wait_frames(step_f)
+        cur = sib_pos()
+        if cur:
+            samples.append(cur)
+            if prev:
+                d = math.hypot(cur[0] - prev[0], cur[2] - prev[2])
+                if d > max_step:
+                    max_step = d
+            prev = cur
+    w, h, _, _ = cli.dump(os.path.join(out_dir, "house2.ppm"))
+    end_pos = samples[-1] if samples else None
+    print(f"[metric] house2 sibling_end={end_pos} max_xz_step={max_step:.4f} samples={len(samples)} dump={w}x{h}")
+    return 0
+
+
+def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
+    enter_game_from_menu(cli, hz, out_dir)
+    w1, h1, _, _ = cli.dump(os.path.join(out_dir, "world.ppm"))
+    print(f"[metric] world_dump={w1}x{h1}")
+    ok_dim = (w1 == want_w and h1 == want_h)
+    print(f"[assert] full_drawable_dump result={'PASS' if ok_dim else 'FAIL'} want={want_w}x{want_h} got={w1}x{h1}")
+
+    # pause menu dimming check
+    hold_f = max(8, hz // 15)
+    cli.tap_pad(BTN_START, hold=hold_f, settle=max(12, hz // 6))
+    if cli.status().get("paused", 0) != 1:
+        cli.lua("game.SetIngameGUIState(3)")
+    cli.wait_until(lambda: cli.status().get("paused", 0) == 1, timeout=10.0, step_frames=3, label="pause menu")
+    cli.wait_frames(max(12, hz // 6))
+    wp, hp, _, _ = cli.dump(os.path.join(out_dir, "pause.ppm"))
+    world_img = read_ppm(os.path.join(out_dir, "world.ppm"))
+    pause_img = read_ppm(os.path.join(out_dir, "pause.ppm"))
+    w16 = want_h * 16 // 9
+    left = (want_w - w16) // 2 if w16 < want_w else 0
+    ok_pause = True
+    if left > 0 and world_img.shape == pause_img.shape:
+        w_side = np.concatenate([world_img[:, : left - 4], world_img[:, want_w - left + 4:]], axis=1).mean()
+        p_side = np.concatenate([pause_img[:, : left - 4], pause_img[:, want_w - left + 4:]], axis=1).mean()
+        w_mid = world_img[:, left + 40: want_w - left - 40].mean()
+        p_mid = pause_img[:, left + 40: want_w - left - 40].mean()
+        ratio = p_side / max(1.0, w_side)
+        ok_pause = ratio < 0.75
+        print(
+            f"[assert] pause_side_dim result={'PASS' if ok_pause else 'FAIL'} "
+            f"world_side={w_side:.1f} pause_side={p_side:.1f} ratio={ratio:.3f} "
+            f"world_mid={w_mid:.1f} pause_mid={p_mid:.1f} mid_ratio={p_mid/max(1.0,w_mid):.3f}"
+        )
+    # unpause
+    cli.lua("game.SetIngameGUIState(0)")
+    cli.wait_until(lambda: cli.status().get("paused", 0) == 0, timeout=10.0, step_frames=3, label="unpause")
+
+    # keyboard switch + controller disconnect/reconnect test
+    cli.tap_key(*KEY_RETURN, hold=hold_f, settle=max(8, hz // 15))
+    s_kb = cli.status()
+    cli.tap_pad(BTN_A, hold=hold_f, settle=max(8, hz // 15))
+    s_pad1 = cli.status()
+    cli.pad_attach(False)
+    cli.wait_frames(max(12, hz // 6))
+    cli.pad_attach(True)
+    cli.wait_frames(max(12, hz // 6))
+    cli.tap_key(*KEY_RETURN, hold=hold_f, settle=max(8, hz // 15))
+    cli.tap_pad(BTN_A, hold=hold_f, settle=max(8, hz // 15))
+    s_pad2 = cli.status()
+    ok_hotplug = s_pad1.get("is_gamepad") == 1 and s_pad2.get("is_gamepad") == 1
+    print(
+        f"[assert] controller_hotplug result={'PASS' if ok_hotplug else 'FAIL'} "
+        f"after_kb={s_kb.get('is_gamepad')} before_unplug={s_pad1.get('is_gamepad')} after_replug={s_pad2.get('is_gamepad')}"
+    )
+    return 0 if (ok_dim and ok_pause and ok_hotplug) else 1
+
+
+def scenario_stairs(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    cli.wait_until(lambda: cli.status().get("w0_time", 0.0) > 2.5, timeout=15.0, step_frames=max(4, hz // 15), label="post-load settle")
+    s0 = cli.status()
+    y_start = s0.get("y", 0.0)
+    max_step = 0.0
+    max_y = y_start
+    total_dist = 0.0
+    prev = (s0.get("x", 0.0), s0.get("z", 0.0))
+    # run smoothly along the street and sidewalk sampling every frame
+    cli.set_axis(AXIS_LX, -28000)
+    cli.set_axis(AXIS_LY, -8000)
+    n_samples = max(45, int(hz * 1.0))
+    moved_frames = 0
+    for _ in range(n_samples):
+        cli.wait_frames(1)
+        st = cli.status()
+        cur = (st.get("x", 0.0), st.get("z", 0.0))
+        d = math.hypot(cur[0] - prev[0], cur[1] - prev[1])
+        if 0.001 < d < 5.0:
+            total_dist += d
+            moved_frames += 1
+            if d > max_step:
+                max_step = d
+        if st.get("y", 0.0) > max_y:
+            max_y = st.get("y", 0.0)
+        prev = cur
+    cli.set_axis(AXIS_LY, 0)
+    cli.set_axis(AXIS_LX, 0)
+    w, h, _, _ = cli.dump(os.path.join(out_dir, "stairs.ppm"))
+    # at >60 Hz, smooth per-frame step must never lurch by a full 30 Hz (0.21m) jump
+    limit = 0.28 if hz <= 40 else (0.14 if hz <= 125 else 0.11)
+    ok_smooth = total_dist > 1.5 and moved_frames > n_samples // 3 and max_step <= limit
+    print(
+        f"[metric] stairs hz={hz} dist={total_dist:.3f} y_start={y_start:.3f} max_y={max_y:.3f} "
+        f"max_frame_xz={max_step:.4f} limit={limit:.2f} moved_frames={moved_frames}/{n_samples} dump={w}x{h}"
+    )
+    print(f"[assert] stair_smoothness result={'PASS' if ok_smooth else 'FAIL'}")
+    return 0 if ok_smooth else 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scenario", choices=["battle", "house2", "pause_hotplug", "stairs"])
+    ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
+    ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
+    ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
+    ap.add_argument("--h", type=int, default=int(os.environ.get("CQ_H", "1440")))
+    ap.add_argument("--hz", type=int, default=int(os.environ.get("CQ_HZ", "180")))
+    args = ap.parse_args()
+
+    cli = ProbeClient(args.sock)
+    try:
+        if args.scenario == "battle":
+            rc = scenario_battle(cli, args.hz, args.out)
+        elif args.scenario == "house2":
+            rc = scenario_house2(cli, args.hz, args.out)
+        elif args.scenario == "stairs":
+            rc = scenario_stairs(cli, args.hz, args.out)
+        else:
+            rc = scenario_pause_and_hotplug(cli, args.hz, args.out, args.w, args.h)
+        cli.quit()
+        sys.exit(rc)
+    finally:
+        cli.close()
+
+
+if __name__ == "__main__":
+    main()
