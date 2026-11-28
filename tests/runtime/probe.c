@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <sys/ucontext.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,12 +64,32 @@ static double now(void)
 	return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
+static void on_crash(int sig, siginfo_t *info, void *ctx)
+{
+	greg_t *r = ((ucontext_t *)ctx)->uc_mcontext.gregs;
+	uint32_t *sp = (uint32_t *)r[REG_ESP];
+	if (out) {
+		fprintf(out, "[crash] signal=%d addr=%p eip=0x%08x esp=0x%08x eax=0x%08x ebx=0x%08x ecx=0x%08x edx=0x%08x esi=0x%08x edi=0x%08x ebp=0x%08x\n",
+			sig, info->si_addr, r[REG_EIP], r[REG_ESP], r[REG_EAX], r[REG_EBX], r[REG_ECX], r[REG_EDX], r[REG_ESI], r[REG_EDI], r[REG_EBP]);
+		for (int i = 0; i < 48; i++)
+			if (sp[i] >= 0x08048000 && sp[i] < 0x09174000)
+				fprintf(out, "[crash] stack+0x%02x=0x%08x\n", i * 4, sp[i]);
+		fflush(out);
+	}
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
 static FILE *log_file(void)
 {
 	if (!out) {
 		const char *p = getenv("CQ_PROBE_LOG");
 		out = p ? fopen(p, "a") : stderr;
 		setvbuf(out, NULL, _IOLBF, 0);
+		struct sigaction sa = {0};
+		sa.sa_sigaction = on_crash;
+		sa.sa_flags = SA_SIGINFO;
+		sigaction(SIGSEGV, &sa, NULL);
 		const char *d = getenv("CQ_PROBE_DUMP_FRAME");
 		dump_at = d ? atol(d) : -1;
 		const char *per = getenv("CQ_PROBE_PERIOD");
@@ -104,6 +126,25 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint
 		log_sdl();
 	fprintf(log_file(), "[window] w=%d h=%d flags=0x%x\n", w, h, flags);
 	return real(title, x, y, w, h, flags);
+}
+
+typedef struct { uint32_t format; int w, h, refresh_rate; void *driverdata; } DisplayMode;
+
+DisplayMode *SDL_GetClosestDisplayMode(int display, const DisplayMode *want, DisplayMode *got)
+{
+	NEXT(SDL_GetClosestDisplayMode);
+	DisplayMode *r = real(display, want, got);
+	fprintf(log_file(), "[mode] closest want=%dx%d@%d got=%dx%d@%d ok=%d\n", want->w, want->h, want->refresh_rate,
+		r ? r->w : 0, r ? r->h : 0, r ? r->refresh_rate : 0, r != NULL);
+	return r;
+}
+
+int SDL_GetDisplayMode(int display, int index, DisplayMode *mode)
+{
+	NEXT(SDL_GetDisplayMode);
+	int r = real(display, index, mode);
+	fprintf(log_file(), "[mode] list index=%d mode=%dx%d@%d ret=%d\n", index, mode->w, mode->h, mode->refresh_rate, r);
+	return r;
 }
 
 int SDL_GL_SetSwapInterval(int interval)

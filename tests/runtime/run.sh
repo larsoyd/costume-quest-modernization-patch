@@ -45,17 +45,19 @@ set_res=0
 for opt in "$work"/user/.local/share/doublefine/*/options.sav; do
   [ -f "$opt" ] || continue
   set_res=1
-  python3 -I - "$opt" "$w" "$h" <<'PY' || refuse "cannot set resolution in $opt"
+  python3 -I - "$opt" "$w" "$h" ${CQ_OPTION_HZ:+"$CQ_OPTION_HZ"} <<'PY' || refuse "cannot set resolution in $opt"
 import re, struct, sys
 path, w, h = sys.argv[1], sys.argv[2], sys.argv[3]
 data = open(path, "rb").read()
 head, text = data[:12], data[12:].decode("latin-1")
 text = re.sub(r"Xres=\d+", "Xres=" + w, text)
 text = re.sub(r"Yres=\d+", "Yres=" + h, text)
+if len(sys.argv) > 4:
+    text = re.sub(r"Hz=\d+", "Hz=" + sys.argv[4], text)
 body = text.encode("latin-1")
 open(path, "wb").write(head[:8] + struct.pack("<I", len(body)) + body)
 PY
-  log "options=$opt res=${w}x$h"
+  log "options=$opt res=${w}x$h hz=${CQ_OPTION_HZ:-kept}"
 done
 [ "$set_res" = 1 ] || refuse "no options.sav under SAVE_DIR to set the resolution in"
 

@@ -193,6 +193,10 @@ static void record(int kind, uint32_t esp, uint32_t a, uint32_t b, uint32_t c, u
 	if (kind == 'c')
 		for (int i = 0; i < 4; i++)
 			k->colour[i] = ((float *)b)[i];
+	// a callee owns its argument slots, so scribble over them like real code may
+	volatile uint32_t *slots = (uint32_t *)(esp + 4);
+	for (int i = 0; i < 5; i++)
+		slots[i] = 0xdead0000u | i;
 }
 
 STUB static void stub_viewport(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) { record('v', ENTRY_ESP, a, b, c, d, e); }

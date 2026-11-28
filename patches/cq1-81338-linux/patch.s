@@ -35,6 +35,10 @@
 	call	stage_x
 	nop
 
+	.section .mode_match,"ax"
+	jmp	mode_match
+	.fill	7, 1, 0x90
+
 # library search path becomes runpath so the runtime's own sdl2 is preferred
 	.section .library_path,"a"
 	.long	0x1d
@@ -176,7 +180,13 @@ battle_bars:
 	push	ebx
 	push	ebp
 	call	0x08926c90
-	mov	[esp+12], edi
+	add	esp, 32
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	edi
+	push	ebx
+	push	ebx
+	push	ebp
 	call	0x08926d20
 	add	esp, 32
 	call	clear_black
@@ -219,3 +229,37 @@ clear_black:
 	.balign	4
 black:
 	.long	0, 0, 0, 0x3f800000
+
+# keep the exact match, then accept the saved size with a refresh one hz off
+mode_match:
+	cmp	ebx, edx
+	jb	0x08a816e0
+	fstp	st(0)
+	mov	eax, [esp+0x28]
+	xor	ebx, ebx
+1:
+	fild	dword ptr [eax+0xc]
+	fld	dword ptr [ecx+0x64]
+	fucomip	st, st(1)
+	fstp	st(0)
+	jp	2f
+	jne	2f
+	fild	dword ptr [eax+0x10]
+	fld	dword ptr [ecx+0x68]
+	fucomip	st, st(1)
+	fstp	st(0)
+	jp	2f
+	jne	2f
+	fild	dword ptr [eax+0x14]
+	fsub	dword ptr [ecx+0x70]
+	fabs
+	fld1
+	fucomip	st, st(1)
+	fstp	st(0)
+	jae	0x08a81730
+2:
+	add	ebx, 1
+	add	eax, 0x18
+	cmp	ebx, edx
+	jb	1b
+	jmp	0x08a818f8

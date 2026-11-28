@@ -204,7 +204,13 @@ battle_bars:
 	push	ebx
 	push	ebp
 	call	0x084fadb0
-	mov	[esp+12], edi
+	add	esp, 32
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	edi
+	push	ebx
+	push	ebx
+	push	ebp
 	call	0x084fae44
 	add	esp, 32
 	call	clear_black

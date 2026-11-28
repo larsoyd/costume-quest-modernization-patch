@@ -6,6 +6,7 @@ mouse_x	0x0853039f	8b542414891c24
 battle_x_a	0x08b317c1	d905c0a8f208d88c24c8000000
 battle_x_b	0x08b31942	d905c0a8f208d88c24ec000000
 entity_x	0x08b36ab8	d80dc0a8f208
+mode_match	0x08a818e6	39d30f82f2fdffffddd8eb06
 library_path	0x09174d90	0f000000	data
 cave	0x08983b40	free:143
 cave_b	0x087e4ea0	free:627
