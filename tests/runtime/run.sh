@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+log() { printf '[run] %s\n' "$*"; }
+refuse() { printf 'refused: %s\n' "$*" >&2; exit 2; }
+
+[ $# -ge 8 ] || refuse "usage: run.sh GAME_DIR EXE_REL BINARY OUT_DIR SECONDS WIDTH HEIGHT HZ [SAVE_DIR]"
+game=$1 exe_rel=$2 binary=$3 out=$4 secs=$5 w=$6 h=$7 hz=$8 saves=${9:-}
+here=$(cd "$(dirname "$0")" && pwd)
+probe=${CQ_PROBE_SO:-}
+[ -d "$game" ] || refuse "game dir missing path=$game"
+[ -f "$binary" ] || refuse "binary missing path=$binary"
+[ -f "$probe" ] || refuse "CQ_PROBE_SO not built path=$probe"
+command -v gamescope > /dev/null || refuse "gamescope not installed"
+
+ulimit -c 0
+[ "$(ulimit -c)" = 0 ] || refuse "core limit is not 0"
+export KDE_DEBUG=1
+
+mkdir -p "$out"
+work=$(mktemp -d "/tmp/claude-$UID/cqrun.XXXXXX")
+root="$work/game"
+mkdir -p "$root" "$work/user/.local/share" "$work/rt" "$work/cfg" "$work/cache"
+chmod 700 "$work/rt"
+for e in "$game"/*; do
+  [ "$e" = "$game/$exe_rel" ] && continue
+  ln -s "$e" "$root/$(basename "$e")"
+done
+exe_dir=$(dirname "$exe_rel")
+if [ "$exe_dir" != . ]; then
+  rm "$root/${exe_rel%%/*}"
+  cp -as "$game/${exe_rel%%/*}" "$root/${exe_rel%%/*}"
+  rm -f "$root/$exe_rel"
+fi
+cp "$binary" "$root/$exe_rel"
+chmod +x "$root/$exe_rel"
+echo "${CQ_APPID:?CQ_APPID required}" > "$root/$exe_dir/steam_appid.txt"
+ln -s "$HOME/.steam" "$work/user/.steam"
+[ -n "$saves" ] && cp -r "$saves" "$work/user/.local/share/doublefine"
+
+cat > "$work/asound.conf" <<'A'
+pcm.!default { type null }
+ctl.!default { type hw card 0 }
+A
+
+pgid=
+cleanup() {
+  if [ -n "$pgid" ]; then
+    ps -o pid,pgid,args -g "$pgid" 2>/dev/null | head -20
+    if ps -o args= -g "$pgid" 2>/dev/null | grep -c gamescope > /dev/null; then
+      kill -TERM -- "-$pgid" 2>/dev/null
+      for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$pgid" 2>/dev/null || break; sleep 0.5; done
+      kill -KILL -- "-$pgid" 2>/dev/null
+    fi
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+start=$(date '+%Y-%m-%d %H:%M:%S')
+env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" \
+  XDG_RUNTIME_DIR="$work/rt" XDG_CONFIG_HOME="$work/cfg" XDG_CACHE_HOME="$work/cache" \
+  XDG_DATA_HOME="$work/user/.local/share" \
+  PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent ALSA_CONFIG_PATH="$work/asound.conf" \
+  SDL_AUDIODRIVER=dummy KDE_DEBUG=1 SteamAppId="$CQ_APPID" SteamGameId="$CQ_APPID" \
+  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" \
+  setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$2" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
+    $9 env LD_PRELOAD="$7" "./$8"' \
+  _ "$root" "$secs" "$w" "$h" "$hz" "" "$probe" "$exe_rel" "${CQ_RUNTIME:-}" \
+  > "$out/stdout.log" 2>&1 &
+pid=$!
+pgid=$(ps -o pgid= -p "$pid" | tr -d ' ')
+log "pid=$pid pgid=$pgid secs=$secs res=${w}x$h hz=$hz"
+if [ -n "${CQ_INPUT:-}" ]; then
+  disp=
+  for _ in $(seq 100); do
+    disp=$(grep -o 'Starting Xwayland on :[0-9]*' "$out/stdout.log" 2>/dev/null | grep -o ':[0-9]*$')
+    [ -n "$disp" ] && break
+    sleep 0.2
+  done
+  [ -n "$disp" ] || refuse "gamescope xwayland display not found"
+  log "display=$disp input=$CQ_INPUT"
+  DISPLAY=$disp CQ_OUT=$out timeout "$secs" bash "$CQ_INPUT" > "$out/input.log" 2>&1 &
+fi
+wait "$pid"
+rc=$?
+pgid=
+log "exit=$rc"
+crashes=$(coredumpctl list --since "$start" --no-legend 2>/dev/null | grep -cE 'Cq|Xwayland')
+log "crashes=$crashes"
+frames=$(grep -c '^\[frame\]' "$out/probe.log" 2>/dev/null)
+log "frames=${frames:-0}"
+exit "$rc"
