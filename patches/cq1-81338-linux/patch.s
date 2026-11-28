@@ -106,6 +106,13 @@
 	call	min_step_sq
 	nop
 
+	.section .trigger_tick,"ax"
+	call	trigger_due
+	# jnz 0x0870ce4a
+	.byte	0x75, 0x16
+	nop
+	nop
+
 # library search path becomes runpath so the runtime's own sdl2 is preferred
 	.section .library_path,"a"
 	.long	0x1d
@@ -498,6 +505,34 @@ min_step_sq:
 min_step_k:
 	.float	0.005625
 
+	.section .cave_d,"ax"
+# player trigger volumes sample overlaps at 30 Hz like the original game
+trigger_due:
+	push	ecx
+	push	edx
+	push	eax
+	cmp	dword ptr [eax+0xa28], 1
+	jbe	1f
+	call	cur_rate
+	xor	edx, edx
+	mov	ecx, 30
+	div	ecx
+	mov	ecx, eax
+	mov	eax, [esp]
+	mov	eax, [eax+0xa28]
+	xor	edx, edx
+	div	ecx
+	test	edx, edx
+	jmp	2f
+1:
+	or	ecx, 1
+2:
+	pop	eax
+	pop	edx
+	pop	ecx
+	ret
+
+	.section .cave_c,"ax"
 # scale tick-count thresholds by cur_rate / 30 so wall-clock timeouts hold
 scale_ecx:
 	push	eax

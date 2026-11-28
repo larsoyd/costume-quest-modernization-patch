@@ -502,9 +502,37 @@ def scenario_npc_route(cli, hz, out_dir):
     return 0 if ok_walk else 1
 
 
+def scenario_squirrel(cli, hz, out_dir):
+    # seed saves must be the roam town save before wren at the cherry tree yard
+    enter_game_from_menu(cli, hz, out_dir)
+    pos = "local x,y,z=game.GetAbsPosition(game.GetLocalPlayer()) return string.format('%.3f %.3f',x,z)"
+    cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 121.2, 3.2, 103.0) return 'ok'")
+    cli.wait_frames(max(15, hz // 2))
+    for _ in range(8):
+        cli.tap_pad(BTN_A, hold=max(2, hz // 15), settle=max(15, hz // 2))
+    cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 120.6, 3.226, 95.0) return 'ok'")
+    cli.wait_frames(max(15, hz // 2))
+    start = tuple(map(float, cli.lua(pos)[1].split()))
+    cli.set_axis(AXIS_LY, -26000)
+    last, max_jump, frames = start, 0.0, 0
+    while frames < hz * 4:
+        if frames == hz * 3 // 2:
+            cli.set_axis(AXIS_LY, 0)
+        frames = cli.wait_frames(1) and frames + 1
+        p = tuple(map(float, cli.lua(pos)[1].split()))
+        max_jump = max(max_jump, math.dist(p, last))
+        last = p
+    drift = math.dist(last, start)
+    ok_jump = max_jump < 1.0
+    ok_drift = drift < 5.0
+    print(f"[assert] squirrel_no_warp result={'PASS' if ok_jump else 'FAIL'} max_jump={max_jump:.3f} want<1")
+    print(f"[assert] squirrel_knockback result={'PASS' if ok_drift else 'FAIL'} drift={drift:.2f} want<5 end={last[0]:.2f},{last[1]:.2f}")
+    return 0 if ok_jump and ok_drift else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "npc_route", "pad_late", "pause_hotplug", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -520,6 +548,8 @@ def main():
             rc = scenario_battle_block(cli, args.hz, args.out)
         elif args.scenario == "npc_route":
             rc = scenario_npc_route(cli, args.hz, args.out)
+        elif args.scenario == "squirrel":
+            rc = scenario_squirrel(cli, args.hz, args.out)
         elif args.scenario == "pad_late":
             rc = scenario_pad_late(cli, args.hz, args.out)
         elif args.scenario == "house2":

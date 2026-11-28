@@ -605,6 +605,22 @@ static void test_cq1_high_fps(void)
 	int gt84 = !(((fl >> 6) & 1) || (((fl >> 7) & 1) != ((fl >> 11) & 1)));
 	expect("path_tick14_180hz_over", *(uint32_t *)(nav + 0x78) == 85 && gt84, "val=%u gt=%d", *(uint32_t *)(nav + 0x78), gt84);
 
+	uint32_t due_fn = call_target(0x0870ce2d);
+	static const int due_rates[2] = {30, 180}, due_want[2] = {12, 2};
+	for (int r = 0; r < 2; r++) {
+		modes[5] = (uint32_t)due_rates[r];
+		int due = 0;
+		for (uint32_t tick = 1; tick <= 13; tick++) {
+			*(uint32_t *)(simw + 0xa28) = tick;
+			__asm__ volatile("call *%1\n\tpushfl\n\tpopl %0" : "=r"(fl) : "r"(due_fn), "a"(simw) : "memory", "cc");
+			due += (fl >> 6) & 1;
+		}
+		char name[64];
+		snprintf(name, sizeof name, "trigger_due_%dhz", due_rates[r]);
+		expect(name, due == due_want[r], "due=%d want=%d of ticks 1..13", due, due_want[r]);
+	}
+	modes[5] = 180;
+
 	redirect(0x08a03670, stub_player_step);
 	uint32_t stair_fn = jmp_target(0x08a03a3f);
 	uint8_t ch[0x100], ghost[0x80];
