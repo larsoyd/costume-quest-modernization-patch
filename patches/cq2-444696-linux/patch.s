@@ -57,6 +57,8 @@ flash_viewport:
 	sub	ecx, eax
 	shr	ecx, 1
 	mov	[esi+0x34], ecx
+	mov	edx, [ebp+0xc]
+	call	battle_bars
 1:
 	lea	edx, [esi+0x2c]
 	mov	eax, [esi]
@@ -175,3 +177,73 @@ stage_x_xmm1:
 	movss	xmm1, [esp]
 	add	esp, 4
 	ret
+
+# battles sit on a black matte at 16:9 so the bars go black while the border shows
+battle_bars:
+	test	byte ptr ds:0x08c7df18, 1
+	jz	3f
+	pushad
+	mov	ebp, edx
+	mov	edi, ecx
+	sub	esp, 28
+	mov	eax, ds:0x08c63398
+	test	eax, eax
+	jz	1f
+	mov	[esp], eax
+	call	0x081581c8
+	test	al, al
+	jz	1f
+	test	byte ptr ds:0x08c58ac4, 1
+	jz	2f
+1:
+	xor	ebx, ebx
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	dword ptr [esi+0x2c]
+	push	ebx
+	push	ebx
+	push	ebp
+	call	0x084fadb0
+	mov	[esp+12], edi
+	call	0x084fae44
+	add	esp, 32
+	call	clear_black
+	mov	eax, [esi+0x2c]
+	sub	eax, edi
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	edi
+	push	ebx
+	push	eax
+	push	ebp
+	call	0x084fae44
+	add	esp, 32
+	call	clear_black
+	sub	esp, 12
+	push	dword ptr [esi+0x30]
+	push	dword ptr [esi+0x2c]
+	push	ebx
+	push	ebx
+	push	ebp
+	call	0x084fae44
+	add	esp, 32
+2:
+	add	esp, 28
+	popad
+3:
+	ret
+
+clear_black:
+	sub	esp, 28
+	mov	[esp], ebp
+	mov	dword ptr [esp+4], offset black
+	mov	dword ptr [esp+8], 1
+	mov	dword ptr [esp+12], 0
+	mov	dword ptr [esp+16], 0
+	call	0x084fa00a
+	add	esp, 28
+	ret
+
+	.balign	4
+black:
+	.long	0, 0, 0, 0x3f800000

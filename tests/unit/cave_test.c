@@ -15,13 +15,16 @@ struct target {
 	uint32_t gfx_ptr, window_field, size_field;
 	uint32_t flash, mouse, sim[2], stage[2];
 	int flash_in_ecx, mouse_in_ebx, stage_in_xmm;
+	uint32_t battle, cutscenes, cutscene_fn, border, set_viewport, set_scissor, clear;
 };
 
 static const struct target targets[] = {
 	{"cq1-81338-linux", 0x09192980, 0xcc, 0x20, 0x0853290c, 0x0853039f,
-	 {0x086e7ce1, 0}, {0x08b36ab8, 0}, 0, 0, 0},
+	 {0x086e7ce1, 0x086e7df0}, {0x08b36ab8, 0}, 0, 0, 0,
+	 0x091a5710, 0x091863c0, 0x08662730, 0, 0x08926c90, 0x08926d20, 0x08926020},
 	{"cq2-444696-linux", 0x08c87300, 0xe0, 0x24, 0x080d8e59, 0x080d826f,
-	 {0x0811117d, 0x081111d7}, {0x08490a7b, 0x084be12d}, 1, 1, 1},
+	 {0x0811117d, 0x081111d7}, {0x08490a7b, 0x084be12d}, 1, 1, 1,
+	 0x08c7df18, 0x08c63398, 0x081581c8, 0x08c58ac4, 0x084fadb0, 0x084fae44, 0x084fa00a},
 };
 static const struct target *tg;
 
@@ -168,21 +171,79 @@ static void capture(void *root, int32_t *vp)
 	memcpy(seen, vp, sizeof seen);
 }
 
+struct call {
+	int kind;
+	uint32_t a[5];
+	float colour[4];
+	uint32_t entry_esp;
+};
+static volatile struct call calls[16];
+static volatile int ncalls, cutscene_playing;
+
+#define ENTRY_ESP ((uint32_t)__builtin_frame_address(0) + 4)
+#define STUB __attribute__((noinline, optimize("no-omit-frame-pointer")))
+
+static void record(int kind, uint32_t esp, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
+{
+	if (ncalls == 16)
+		return;
+	volatile struct call *k = &calls[ncalls++];
+	k->kind = kind, k->entry_esp = esp;
+	k->a[0] = a, k->a[1] = b, k->a[2] = c, k->a[3] = d, k->a[4] = e;
+	if (kind == 'c')
+		for (int i = 0; i < 4; i++)
+			k->colour[i] = ((float *)b)[i];
+}
+
+STUB static void stub_viewport(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) { record('v', ENTRY_ESP, a, b, c, d, e); }
+STUB static void stub_scissor(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) { record('s', ENTRY_ESP, a, b, c, d, e); }
+STUB static void stub_clear(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) { record('c', ENTRY_ESP, a, b, c, d, e); }
+STUB static int stub_cutscene(uint32_t mgr) { record('p', ENTRY_ESP, mgr, 0, 0, 0, 0); return cutscene_playing; }
+
+static void redirect(uint32_t at, void *to)
+{
+	uint8_t *p = (uint8_t *)at;
+	p[0] = 0xb8;
+	memcpy(p + 1, &to, 4);
+	p[5] = 0xff, p[6] = 0xe0;
+}
+
+static void stub_render_calls(void)
+{
+	redirect(tg->set_viewport, stub_viewport);
+	redirect(tg->set_scissor, stub_scissor);
+	redirect(tg->clear, stub_clear);
+	redirect(tg->cutscene_fn, stub_cutscene);
+}
+
+#define RENDER_CONTEXT 0x5eed0000u
+
+// call the cave the way the game does, from a 16 byte aligned stack
 static void flash_viewport(uint32_t fn, int32_t *view)
 {
 	static void *vtable[0x20];
 	static void *root[1];
-	uint32_t owner[0x20] = {0};
+	uint32_t owner[0x20] = {0}, frame[8] = {0};
 	vtable[0x54 / 4] = (void *)capture;
 	root[0] = vtable;
 	view[0] = (int32_t)root;
 	owner[0x44 / 4] = (uint32_t)view;
-	if (tg->flash_in_ecx) {
-		int32_t *v = view;
-		__asm__ volatile("call *%1" : "+c"(v) : "r"(fn) : "eax", "edx", "memory", "cc");
-	} else {
-		__asm__ volatile("call *%0" : : "r"(fn), "b"(owner) : "eax", "ecx", "edx", "memory", "cc");
-	}
+	frame[3] = RENDER_CONTEXT;
+	int32_t *v = view;
+	uint32_t rc = RENDER_CONTEXT, *o = owner;
+	__asm__ volatile("push %%ebp\n\t"
+			 "mov %%esp, %%eax\n\t"
+			 "and $-16, %%esp\n\t"
+			 "sub $0x70, %%esp\n\t"
+			 "mov %%eax, 0x6c(%%esp)\n\t"
+			 "mov %%edx, 0x54(%%esp)\n\t"
+			 "mov %%edi, %%ebp\n\t"
+			 "call *%%esi\n\t"
+			 "mov 0x6c(%%esp), %%esp\n\t"
+			 "pop %%ebp"
+			 : "+c"(v), "+b"(o), "+d"(rc)
+			 : "S"(fn), "D"(frame)
+			 : "eax", "memory", "cc");
 }
 
 static float expected_stage(float x, int w, int h)
@@ -262,6 +323,62 @@ static void test_flash_viewport(uint32_t fn)
 	}
 }
 
+static int bars_drawn(uint32_t fn, int w, int h)
+{
+	int32_t view[0x20] = {0};
+	view[0x10 / 4] = 1280, view[0x14 / 4] = 720;
+	view[0x2c / 4] = w, view[0x30 / 4] = h, view[0x3c / 4] = w, view[0x40 / 4] = h;
+	ncalls = 0;
+	flash_viewport(fn, view);
+	int render = 0;
+	for (int i = 0; i < ncalls; i++)
+		render += calls[i].kind != 'p';
+	return render;
+}
+
+static void test_battle_bars(uint32_t fn)
+{
+	uint8_t *battle = (uint8_t *)tg->battle;
+	uint32_t *cutscenes = (uint32_t *)tg->cutscenes;
+	static const uint32_t want[6][5] = {
+		{RENDER_CONTEXT, 0, 0, 3440, 1440}, {RENDER_CONTEXT, 0, 0, 440, 1440}, {RENDER_CONTEXT, 0, 1, 0, 0},
+		{RENDER_CONTEXT, 3000, 0, 440, 1440}, {RENDER_CONTEXT, 0, 1, 0, 0}, {RENDER_CONTEXT, 0, 0, 3440, 1440},
+	};
+	static const int kinds[6] = {'v', 's', 'c', 's', 'c', 's'};
+	*battle = 0, *cutscenes = 0;
+	int n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_off_outside_battle", n == 0, "render_calls=%d", n);
+	*battle = 1;
+	n = bars_drawn(fn, 2560, 1440);
+	expect("battle_bars_none_at_16x9", n == 0, "render_calls=%d", n);
+	n = bars_drawn(fn, 3440, 1440);
+	int ok = n == 6;
+	for (int i = 0; ok && i < 6; i++) {
+		ok = calls[i].kind == kinds[i] && calls[i].entry_esp % 16 == 12;
+		for (int j = 0; ok && j < 5; j++)
+			ok = j == 1 && kinds[i] == 'c' ? 1 : calls[i].a[j] == want[i][j];
+		if (ok && kinds[i] == 'c')
+			ok = calls[i].colour[0] == 0 && calls[i].colour[1] == 0 && calls[i].colour[2] == 0 && calls[i].colour[3] == 1;
+	}
+	expect("battle_bars_sequence", ok, "render_calls=%d first_kind=%c first_x=%u esp_mod16=%u", n,
+	       n ? calls[0].kind : '-', n ? calls[0].a[1] : 0, n ? calls[0].entry_esp % 16 : 0);
+	*cutscenes = 0x1234, cutscene_playing = 0;
+	n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_no_cutscene", n == 6 && calls[0].kind == 'p' && calls[0].a[0] == 0x1234,
+	       "render_calls=%d asked=%d", n, calls[0].kind == 'p');
+	cutscene_playing = 1;
+	if (tg->border)
+		*(uint8_t *)tg->border = 0;
+	n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_hidden_in_cutscene", n == 0, "render_calls=%d", n);
+	if (tg->border) {
+		*(uint8_t *)tg->border = 1;
+		n = bars_drawn(fn, 3440, 1440);
+		expect("battle_bars_cutscene_with_border", n == 6, "render_calls=%d", n);
+	}
+	*battle = 0, *cutscenes = 0, cutscene_playing = 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2) {
@@ -278,7 +395,9 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 2; i++)
 		if (tg->sim[i])
 			test_sim_aspect(call_target(tg->sim[i]));
+	stub_render_calls();
 	test_flash_viewport(call_target(tg->flash));
+	test_battle_bars(call_target(tg->flash));
 	printf("[unit] checks=%d failures=%d\n", checks, failures);
 	return failures != 0;
 }

@@ -15,17 +15,45 @@ static double last, t0;
 static float period;
 
 #define AT(base, off, type) (*(type *)((char *)(base) + (off)))
-#define SIM_ROOT 0x0918ac44
-#define SCENE_ROOT 0x091984e0
-#define CAMERA_ROOT 0x09186240
-#define CAMERA_TYPE 0x091883c0
-#define PLAYER_CAMERA_FN 0x0864fb50
-#define COMPONENT_FN 0x085e2f20
-#define SCRIPT_STATE_FN 0x08739940
-#define LOAD_STRING_FN 0x08dec200
-#define PCALL_FN 0x08df54d0
-#define TO_STRING_FN 0x08df3ae0
-#define SET_TOP_FN 0x08df2900
+struct game {
+	const char *name;
+	uintptr_t sim_root, scene_root, camera_root, camera_type;
+	uintptr_t player_camera_fn, component_fn, script_state_fn;
+	uintptr_t load_string_fn, pcall_fn, to_string_fn, set_top_fn;
+	unsigned player_pos;
+};
+
+static const struct game games[] = {
+	{"cq1", 0x0918ac44, 0x091984e0, 0x09186240, 0x091883c0, 0x0864fb50, 0x085e2f20, 0x08739940,
+	 0x08dec200, 0x08df54d0, 0x08df3ae0, 0x08df2900, 0x800},
+	{"cq2", 0x08c6a5b0, 0x08c77510, 0x08c61958, 0x08c61d70, 0x080f6e50, 0x08180ea4, 0x0818beec,
+	 0x088681c0, 0x0885b420, 0x0885a920, 0x0885a3e0, 0x930},
+};
+static const struct game *G;
+
+#define SIM_ROOT (G->sim_root)
+#define SCENE_ROOT (G->scene_root)
+#define CAMERA_ROOT (G->camera_root)
+#define CAMERA_TYPE (G->camera_type)
+#define PLAYER_CAMERA_FN (G->player_camera_fn)
+#define COMPONENT_FN (G->component_fn)
+#define SCRIPT_STATE_FN (G->script_state_fn)
+#define LOAD_STRING_FN (G->load_string_fn)
+#define PCALL_FN (G->pcall_fn)
+#define TO_STRING_FN (G->to_string_fn)
+#define SET_TOP_FN (G->set_top_fn)
+
+// unset means the first game so older runs behave as before
+static void pick_game(void)
+{
+	const char *want = getenv("CQ_PROBE_GAME");
+	for (unsigned i = 0; i < sizeof games / sizeof *games; i++)
+		if (!want || !strcmp(want, games[i].name)) {
+			G = &games[i];
+			break;
+		}
+	fprintf(out, G ? "[probe] game=%s\n" : "[probe] refused: unknown game=%s, game hooks off\n", G ? G->name : want);
+}
 
 static double now(void)
 {
@@ -45,6 +73,7 @@ static FILE *log_file(void)
 		const char *per = getenv("CQ_PROBE_PERIOD");
 		period = per ? atof(per) : 0;
 		t0 = now();
+		pick_game();
 	}
 	return out;
 }
@@ -212,6 +241,8 @@ void *SteamRemoteStorage(void)
 
 static void *world(void)
 {
+	if (!G)
+		return NULL;
 	void *sim = *(void **)SIM_ROOT;
 	void **worlds = sim ? AT(sim, 0xc, void **) : NULL;
 	return worlds ? worlds[0] : NULL;
@@ -226,7 +257,7 @@ static void sim_state(void)
 		AT(w, 0xa3c, float) = period;
 		AT(w, 0xa40, float) = 1 / period;
 	}
-	float *pos = &AT(sg, 0x800, float);
+	float *pos = &AT(sg, G->player_pos, float);
 	fprintf(out, "[sim] n=%ld tick=%u time=%.4f period=%.5f x=%.3f y=%.3f z=%.3f\n", frames,
 		AT(w, 0xa28, unsigned), AT(w, 0xa2c, double), AT(w, 0xa3c, float), pos[0], pos[1], pos[2]);
 	void *cm = *(void **)CAMERA_ROOT, *ent = NULL, *cam = NULL;
@@ -246,7 +277,7 @@ static void run_script(void)
 	const char *req = getenv("CQ_PROBE_LUA");
 	char code[1024];
 	FILE *f;
-	if (!req || !(f = fopen(req, "r")))
+	if (!G || !req || !(f = fopen(req, "r")))
 		return;
 	size_t n = fread(code, 1, sizeof code - 1, f);
 	fclose(f);
