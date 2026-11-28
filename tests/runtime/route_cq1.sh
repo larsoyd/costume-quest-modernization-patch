@@ -42,9 +42,9 @@ for sy in 264 322 380 436 494; do hover 640 "$sy"; shot "hy_$sy"; done
 for sx in 435 400 845 885; do hover 640 264; hover "$sx" 436; shot "hx_$sx"; done
 hover 640 264
 press Return 3; press Return 3; press Down 1; press Return 25
-for _ in 1 2 3 4 5 6; do press Return 1.5; done
+sleep 12
 shot hud
-hold w 2; hold s 2
+hold s 2; hold w 2
 shot walk
 lua "local p = game.GetLocalPlayer()  game.SpawnAtEntity('Suburbs_ME2', domain.GetDomainFromEntity(p), p)"
 sleep 2

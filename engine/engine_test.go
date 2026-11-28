@@ -302,7 +302,17 @@ func TestEmbeddedPatchesParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ps) == 0 || len(ps[0].Changes) == 0 || ps[0].Folder != "Costume Quest" {
-		t.Fatalf("embedded patches: %+v", ps)
+	if len(ps) != 1 || len(ps[0].Changes) == 0 || ps[0].Folder != "Costume Quest" {
+		t.Fatalf("only released patches may ship, got %d: %+v", len(ps), ps)
+	}
+}
+
+func TestLocateFindsFlatpakSteam(t *testing.T) {
+	f := newFixture(t)
+	flat := filepath.Join(f.home, ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/CostumeQuest2")
+	f.write(t, flat, "Linux/Bin/Cq2", f.cq2.original, 0o755)
+	found := Locate(f.patches(), f.home)
+	if len(found) != 2 || filepath.Base(found[1]) != "CostumeQuest2" {
+		t.Fatalf("found %v", found)
 	}
 }

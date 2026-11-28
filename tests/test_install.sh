@@ -22,7 +22,7 @@ make_patch() {
   local w512
   w512=$(od -An -tx4 -j 512 -N4 "$work/build/original" | tr -d ' \n')
   printf '0x00000100\t0x8b53448b\t0x45122fe8\tviewport\n0x00000200\t0x%s\t0x90909090\tcave\n' "$w512" > "$patches/test/changes.tsv"
-  printf 'GAME=test\nFOLDER=%s\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nEXE=%s\nBACKUP=%s.cqwide-original\nCHANGES=changes.tsv\n' \
+  printf 'GAME=test\nRELEASE=yes\nFOLDER=%s\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nEXE=%s\nBACKUP=%s.cqwide-original\nCHANGES=changes.tsv\n' \
     "$folder" "$(sha "$work/build/original")" "$(sha "$work/build/patched")" "$exe" "$(basename "$exe")" > "$patches/test/manifest"
 }
 
@@ -90,7 +90,12 @@ if run install.sh --game-dir "$work/lib/steamapps/common/Fake Game" && cmp -s "$
   ok game_dir_picks_one; else bad game_dir_picks_one "$(cat "$work/out")"; fi
 rm -rf "${work:?}/lib"
 
-rm -rf "$work/user/.local/share/Steam/steamapps/common"
+fresh
+sed -i '/^RELEASE=yes$/d' "$work/patches/test/manifest"
+if ! run install.sh && grep -q 'no supported game found' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/original"; then
+  ok unreleased_patch_ignored; else bad unreleased_patch_ignored "$(cat "$work/out")"; fi
+
+rm -rf "${work:?}/user/.local/share/Steam/steamapps/common"
 if ! run install.sh && grep -q 'no supported game found' "$work/out"; then ok no_game_refused; else bad no_game_refused "$(cat "$work/out")"; fi
 
 echo "[test] passed=$pass failed=$fail"

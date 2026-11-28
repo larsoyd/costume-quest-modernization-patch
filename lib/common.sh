@@ -41,6 +41,7 @@ find_targets() {
   for patch in "$PATCHES_DIR"/*/; do
     patch=${patch%/}
     [ -f "$patch/manifest" ] || continue
+    grep -qx 'RELEASE=yes' "$patch/manifest" || continue
     folder=$(manifest_value "$patch" FOLDER)
     exe=$(manifest_value "$patch" EXE)
     if [ -n "$GAME_DIR" ]; then

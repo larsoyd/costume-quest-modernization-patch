@@ -26,6 +26,7 @@ type Patch struct {
 	Game, Folder            string
 	OriginalSHA, PatchedSHA string
 	Exe, Backup             string
+	Release                 bool
 	Changes                 []Change
 }
 
@@ -44,6 +45,7 @@ func ParsePatch(manifest, changes string) (Patch, error) {
 		if dst := fields[k]; ok && dst != nil {
 			*dst = v
 		}
+		p.Release = p.Release || (ok && k == "RELEASE" && v == "yes")
 	}
 	if len(p.OriginalSHA) != 64 || len(p.PatchedSHA) != 64 {
 		return p, refused("manifest has no checksums")
@@ -85,7 +87,9 @@ func Embedded() ([]Patch, error) {
 		if err != nil {
 			return nil, err
 		}
-		ps = append(ps, p)
+		if p.Release {
+			ps = append(ps, p)
+		}
 	}
 	return ps, nil
 }

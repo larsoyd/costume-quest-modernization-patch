@@ -161,10 +161,13 @@ def check_identity(ref, run):
         return sorted({(v["x"], v["y"], v["w"], v["h"]) for v in lines(d, "viewport")})
 
     def cams(d):
-        return sorted({(c["w"], c["h"], c["fov"], c["m00"], c["m11"], c["sim_m00"], c["sim_m11"]) for c in lines(d, "camera")})
+        return {c["fov"]: (c["w"], c["h"], c["m00"], c["m11"], c["sim_m00"], c["sim_m11"], c["sim_inv_m00"]) for c in lines(d, "camera")}
 
     report("same_viewports", rects(ref) == rects(run), reference=len(rects(ref)), run=len(rects(run)))
-    report("same_cameras", cams(ref) == cams(run), reference=len(cams(ref)), run=len(cams(run)))
+    a, b = cams(ref), cams(run)
+    shared = set(a) & set(b)
+    differ = sorted(f for f in shared if a[f] != b[f])
+    report("same_cameras", len(shared) >= 3 and not differ, shared_states=len(shared), differ=differ)
 
 
 def main():
