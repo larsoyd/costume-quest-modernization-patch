@@ -25,6 +25,8 @@ jobs:
         run: shellcheck -S warning -x install.sh uninstall.sh lib/common.sh tests/*.sh tests/runtime/*.sh tests/unit/*.sh
       - name: installer tests
         run: bash tests/test_install.sh
+      - name: patch builder tests
+        run: python3 -m unittest tests/test_build_patch.py
       - uses: actions/setup-go@v5
         with:
           go-version: stable

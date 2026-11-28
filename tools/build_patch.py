@@ -29,7 +29,23 @@ def read_sites(patch_dir):
                 yield name, int(addr, 16), bytes.fromhex(old), data
 
 
+def load_pe_segments(data):
+    pe, = struct.unpack_from("<I", data, 0x3c)
+    count, = struct.unpack_from("<H", data, pe + 6)
+    opt_size, = struct.unpack_from("<H", data, pe + 20)
+    base, = struct.unpack_from("<I", data, pe + 24 + 28)
+    header_size, = struct.unpack_from("<I", data, pe + 24 + 60)
+    segs = [(base, 0, header_size, 0)]
+    table = pe + 24 + opt_size
+    for i in range(count):
+        _, _, rva, raw_size, raw_off, _, _, _, _, flags = struct.unpack_from("<8sIIIIIIHHI", data, table + i * 40)
+        segs.append((base + rva, raw_off, raw_size, 1 if flags & 0x20000000 else 0))
+    return segs
+
+
 def load_segments(data):
+    if data[:2] == b"MZ":
+        return load_pe_segments(data)
     phoff, = struct.unpack_from("<I", data, 0x1c)
     phentsize, phnum = struct.unpack_from("<HH", data, 0x2a)
     segs = []
