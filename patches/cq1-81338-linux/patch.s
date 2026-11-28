@@ -610,7 +610,7 @@ stair_step:
 	mov	ecx, 3
 	rep	movsd
 	fld	dword ptr [ebx+0x44]
-	fsub	dword ptr [esp+0x4c]
+	fsub	dword ptr [esp+0x48]
 	fld	dword ptr ds:min_climb_y
 	fcomip	st, st(1)
 	fstp	st(0)
@@ -622,26 +622,22 @@ stair_step:
 	fcomip	st, st(1)
 	fstp	st(0)
 	jae	8f
-	# advance smoothly by 1 / ratio of the climb vector instead of jumping 6x
+	# keep collision-free tread height y_probe while advancing xz by 1 / ratio
 	fld1
 	fdiv	dword ptr [esp+0x178]
 	mov	edx, [ebx+4]
 	fld	dword ptr [ebx+0x40]
-	fsub	dword ptr [esp+0x48]
+	fsub	dword ptr [esp+0x44]
 	fmul	st, st(1)
-	fadd	dword ptr [esp+0x48]
+	fadd	dword ptr [esp+0x44]
 	fst	dword ptr [ebx+0x40]
 	fstp	dword ptr [edx+0x40]
-	fld	dword ptr [ebx+0x44]
+	mov	eax, [ebx+0x44]
+	mov	[edx+0x44], eax
+	fld	dword ptr [ebx+0x48]
 	fsub	dword ptr [esp+0x4c]
 	fmul	st, st(1)
 	fadd	dword ptr [esp+0x4c]
-	fst	dword ptr [ebx+0x44]
-	fstp	dword ptr [edx+0x44]
-	fld	dword ptr [ebx+0x48]
-	fsub	dword ptr [esp+0x50]
-	fmul	st, st(1)
-	fadd	dword ptr [esp+0x50]
 	fst	dword ptr [ebx+0x48]
 	fstp	dword ptr [edx+0x48]
 	fstp	st(0)

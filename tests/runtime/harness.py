@@ -321,17 +321,22 @@ def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
 
 def scenario_stairs(cli, hz, out_dir):
     enter_game_from_menu(cli, hz, out_dir)
-    cli.wait_until(lambda: cli.status().get("w0_time", 0.0) > 2.5, timeout=15.0, step_frames=max(4, hz // 15), label="post-load settle")
+    cli.wait_until(lambda: cli.status().get("w0_time", 0.0) > 2.0, timeout=15.0, step_frames=max(4, hz // 15), label="post-load settle")
+    # teleport to house 2 staircase foot and climb -z onto porch
+    cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, -12.000, 2.950, 27.800)")
+    cli.wait_frames(max(12, hz // 6))
     s0 = cli.status()
     y_start = s0.get("y", 0.0)
+    z_start = s0.get("z", 0.0)
     max_step = 0.0
     max_y = y_start
+    min_z = z_start
     total_dist = 0.0
     prev = (s0.get("x", 0.0), s0.get("z", 0.0))
-    # run smoothly along the street and sidewalk sampling every frame
-    cli.set_axis(AXIS_LX, -28000)
-    cli.set_axis(AXIS_LY, -8000)
-    n_samples = max(45, int(hz * 1.0))
+    # push straight -z in camera-relative coords up house 2 staircase
+    cli.set_axis(AXIS_LX, -22000)
+    cli.set_axis(AXIS_LY, -24000)
+    n_samples = max(45, int(hz * 1.5))
     moved_frames = 0
     for _ in range(n_samples):
         cli.wait_frames(1)
@@ -345,17 +350,20 @@ def scenario_stairs(cli, hz, out_dir):
                 max_step = d
         if st.get("y", 0.0) > max_y:
             max_y = st.get("y", 0.0)
+        if cur[1] < min_z:
+            min_z = cur[1]
         prev = cur
     cli.set_axis(AXIS_LY, 0)
     cli.set_axis(AXIS_LX, 0)
     w, h, _, _ = cli.dump(os.path.join(out_dir, "stairs.ppm"))
-    # at >60 Hz, smooth per-frame step must never lurch by a full 30 Hz (0.21m) jump
     limit = 0.28 if hz <= 40 else (0.14 if hz <= 125 else 0.11)
-    ok_smooth = total_dist > 1.5 and moved_frames > n_samples // 3 and max_step <= limit
+    ok_climb = max_y >= 3.50 and min_z <= 26.2
+    ok_smooth = ok_climb and max_step <= limit
     print(
-        f"[metric] stairs hz={hz} dist={total_dist:.3f} y_start={y_start:.3f} max_y={max_y:.3f} "
+        f"[metric] stairs hz={hz} y_start={y_start:.3f} max_y={max_y:.3f} z_start={z_start:.3f} min_z={min_z:.3f} "
         f"max_frame_xz={max_step:.4f} limit={limit:.2f} moved_frames={moved_frames}/{n_samples} dump={w}x{h}"
     )
+    print(f"[assert] stair_climb result={'PASS' if ok_climb else 'FAIL'} max_y={max_y:.3f} min_z={min_z:.3f}")
     print(f"[assert] stair_smoothness result={'PASS' if ok_smooth else 'FAIL'}")
     return 0 if ok_smooth else 1
 

@@ -612,24 +612,34 @@ static void test_cq1_high_fps(void)
 	memset(ch, 0, sizeof ch);
 	memset(ghost, 0, sizeof ghost);
 	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x40) = -12.0f;
+	*(float *)(ch + 0x44) = 2.9f;
+	*(float *)(ch + 0x48) = 27.0f;
+	memcpy(ghost + 0x40, ch + 0x40, 12);
 	*(float *)(ch + 0x20) = 0.035f;
 	stair_mode = 1;
 	stair_calls = 0;
 	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 180.0f);
 	expect("stair_90deg_smooth_180hz",
-	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - 0.035f) < 0.002f && fabsf(*(float *)(ch + 0x44) - 0.020f) < 0.002f,
-	       "calls=%d x=%.4f y=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44));
+	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - (-11.965f)) < 0.002f &&
+	       fabsf(*(float *)(ch + 0x44) - 3.020f) < 0.002f && fabsf(*(float *)(ch + 0x48) - 27.0f) < 0.002f,
+	       "calls=%d x=%.4f y=%.4f z=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44), *(float *)(ch + 0x48));
 
 	memset(ch, 0, sizeof ch);
 	memset(ghost, 0, sizeof ghost);
 	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x40) = -12.0f;
+	*(float *)(ch + 0x44) = 2.9f;
+	*(float *)(ch + 0x48) = 27.0f;
+	memcpy(ghost + 0x40, ch + 0x40, 12);
 	*(float *)(ch + 0x20) = 0.025f;
 	*(float *)(ch + 0x28) = 0.025f;
 	stair_mode = 2;
 	stair_calls = 0;
 	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 180.0f);
 	expect("stair_45deg_smooth_180hz",
-	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - 0.025f) < 0.002f && fabsf(*(float *)(ch + 0x44) - 0.020f) < 0.002f,
+	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - (-11.975f)) < 0.002f &&
+	       fabsf(*(float *)(ch + 0x44) - 3.020f) < 0.002f && fabsf(*(float *)(ch + 0x48) - 27.025f) < 0.002f,
 	       "calls=%d x=%.4f y=%.4f z=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44), *(float *)(ch + 0x48));
 
 	memset(ch, 0, sizeof ch);
