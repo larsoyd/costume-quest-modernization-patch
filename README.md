@@ -1,4 +1,4 @@
-# <p align="center">Costume Quest - Ultrawide & Refresh Rate Fix</p>
+# <p align="center">Costume Quest - Ultrawide & Framerate Fix</p>
 
 <table align="center">
   <tr><td align="center">
