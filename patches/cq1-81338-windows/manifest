@@ -1,0 +1,7 @@
+GAME=Costume Quest, Windows, Steam app 115100, build 81338
+FOLDER=Costume Quest
+ORIGINAL_SHA256=d9e1ee3e7e78ae80b85f51b941b4d27beb7a205312507452cc8718aeb2bb46cf
+PATCHED_SHA256=32d7b05162c05015659211f8f3c28e7fe2dfaef45754b4471359130206d3329a
+EXE=Cq.exe
+BACKUP=Cq.exe.cqwide-original
+CHANGES=changes.tsv

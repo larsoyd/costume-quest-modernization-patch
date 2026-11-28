@@ -16,15 +16,19 @@ struct target {
 	uint32_t flash, mouse, sim[2], stage[2];
 	int flash_in_ecx, mouse_in_ebx, stage_in_xmm;
 	uint32_t battle, cutscenes, cutscene_fn, border, set_viewport, set_scissor, clear;
+	int pe;
 };
 
 static const struct target targets[] = {
 	{"cq1-81338-linux", 0x09192980, 0xcc, 0x20, 0x0853290c, 0x0853039f,
 	 {0x086e7ce1, 0x086e7df0}, {0x08b36ab8, 0}, 0, 0, 0,
-	 0x091a5710, 0x091863c0, 0x08662730, 0, 0x08926c90, 0x08926d20, 0x08926020},
+	 0x091a5710, 0x091863c0, 0x08662730, 0, 0x08926c90, 0x08926d20, 0x08926020, 0},
 	{"cq2-444696-linux", 0x08c87300, 0xe0, 0x24, 0x080d8e59, 0x080d826f,
 	 {0x0811117d, 0x081111d7}, {0x08490a7b, 0x084be12d}, 1, 1, 1,
-	 0x08c7df18, 0x08c63398, 0x081581c8, 0x08c58ac4, 0x084fadb0, 0x084fae44, 0x084fa00a},
+	 0x08c7df18, 0x08c63398, 0x081581c8, 0x08c58ac4, 0x084fadb0, 0x084fae44, 0x084fa00a, 0},
+	{"cq1-81338-windows", 0x00a8fc84, 0xdc, 0x20, 0x006e2cb1, 0x006e2e60,
+	 {0x00596ae3, 0x00596b15}, {0x00423c9b, 0}, 0, 0, 1,
+	 0x00a8f879, 0x00a8fd08, 0x005ae400, 0, 0, 0, 0, 1},
 };
 static const struct target *tg;
 
@@ -46,7 +50,20 @@ static void expect(const char *name, int ok, const char *fmt, ...)
 	putchar('\n');
 }
 
-static void map_exe(const char *path)
+static void map_at(uint32_t vaddr, uint32_t memsz, const uint8_t *data, uint32_t filesz)
+{
+	uint32_t start = vaddr & ~0xfffu, end = (vaddr + memsz + 0xfff) & ~0xfffu;
+	void *at = mmap((void *)start, end - start, PROT_READ | PROT_WRITE | PROT_EXEC,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (at != (void *)start) {
+		printf("[unit] refused: cannot map segment at 0x%08x\n", start);
+		exit(2);
+	}
+	memcpy((void *)vaddr, data, filesz < memsz ? filesz : memsz);
+}
+
+// returns 1 for a windows image mapped at its preferred base
+static int map_exe(const char *path)
 {
 	int fd = open(path, O_RDONLY);
 	struct stat st;
@@ -55,22 +72,29 @@ static void map_exe(const char *path)
 		exit(2);
 	}
 	uint8_t *file = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-	Elf32_Ehdr *eh = (Elf32_Ehdr *)file;
-	for (int i = 0; i < eh->e_phnum; i++) {
-		Elf32_Phdr *ph = (Elf32_Phdr *)(file + eh->e_phoff + i * eh->e_phentsize);
-		if (ph->p_type != PT_LOAD)
-			continue;
-		uint32_t start = ph->p_vaddr & ~0xfffu, end = (ph->p_vaddr + ph->p_memsz + 0xfff) & ~0xfffu;
-		void *at = mmap((void *)start, end - start, PROT_READ | PROT_WRITE | PROT_EXEC,
-				MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-		if (at != (void *)start) {
-			printf("[unit] refused: cannot map segment at 0x%08x\n", start);
-			exit(2);
+	int pe = file[0] == 'M' && file[1] == 'Z';
+	if (pe) {
+		uint8_t *nt = file + *(uint32_t *)(file + 0x3c);
+		uint16_t count = *(uint16_t *)(nt + 6), opt = *(uint16_t *)(nt + 20);
+		uint32_t base = *(uint32_t *)(nt + 24 + 28), headers = *(uint32_t *)(nt + 24 + 60);
+		map_at(base, headers, file, headers);
+		for (int i = 0; i < count; i++) {
+			uint8_t *sec = nt + 24 + opt + i * 40;
+			uint32_t vsize = *(uint32_t *)(sec + 8), rva = *(uint32_t *)(sec + 12);
+			uint32_t raw = *(uint32_t *)(sec + 16), off = *(uint32_t *)(sec + 20);
+			map_at(base + rva, vsize > raw ? vsize : raw, file + off, raw < vsize ? raw : vsize);
 		}
-		memcpy((void *)ph->p_vaddr, file + ph->p_offset, ph->p_filesz);
+	} else {
+		Elf32_Ehdr *eh = (Elf32_Ehdr *)file;
+		for (int i = 0; i < eh->e_phnum; i++) {
+			Elf32_Phdr *ph = (Elf32_Phdr *)(file + eh->e_phoff + i * eh->e_phentsize);
+			if (ph->p_type == PT_LOAD)
+				map_at(ph->p_vaddr, ph->p_memsz, file + ph->p_offset, ph->p_filesz);
+		}
 	}
 	munmap(file, st.st_size);
 	close(fd);
+	return pe;
 }
 
 static uint32_t call_target(uint32_t site)
@@ -88,10 +112,10 @@ static int is_call(uint32_t site)
 	return *(uint8_t *)site == 0xe8;
 }
 
-static const struct target *find_target(void)
+static const struct target *find_target(int pe)
 {
 	for (unsigned i = 0; i < sizeof targets / sizeof *targets; i++)
-		if (is_call(targets[i].flash) && is_call(targets[i].mouse) && is_call(targets[i].sim[0]))
+		if (targets[i].pe == pe && is_call(targets[i].flash) && is_call(targets[i].mouse) && is_call(targets[i].sim[0]))
 			return &targets[i];
 	printf("[unit] refused: no known patched build at the expected addresses\n");
 	exit(1);
@@ -127,6 +151,11 @@ static int frame_kept;
 static int mouse_x(uint32_t fn, int x)
 {
 	int out = x;
+	if (tg->pe) {
+		__asm__ volatile("call *%1" : "+S"(out) : "r"(fn) : "eax", "ecx", "edx", "memory", "cc");
+		frame_kept = 1;
+		return out;
+	}
 	if (!tg->mouse_in_ebx) {
 		__asm__ volatile("sub $0x40, %%esp\n\t"
 				 "movl %2, 0x14(%%esp)\n\t"
@@ -153,6 +182,14 @@ static uint32_t sim_aspect(uint32_t fn, int w, int h)
 {
 	int32_t cam[0x40] = {0};
 	uint32_t bits;
+	if (tg->pe) {
+		float r;
+		cam[0x84 / 4] = w;
+		cam[0x88 / 4] = h;
+		__asm__ volatile("call *%1\n\tfstps %0" : "=m"(r) : "r"(fn), "b"(cam) : "memory", "cc");
+		memcpy(&bits, &r, 4);
+		return bits;
+	}
 	cam[0x78 / 4] = w;
 	cam[0x7c / 4] = h;
 	__asm__ volatile("sub $0x20, %%esp\n\t"
@@ -166,6 +203,12 @@ static uint32_t sim_aspect(uint32_t fn, int w, int h)
 static int32_t seen[11];
 
 static void capture(void *root, int32_t *vp)
+{
+	(void)root;
+	memcpy(seen, vp, sizeof seen);
+}
+
+static void __attribute__((thiscall)) capture_this(void *root, int32_t *vp)
 {
 	(void)root;
 	memcpy(seen, vp, sizeof seen);
@@ -204,6 +247,14 @@ STUB static void stub_scissor(uint32_t a, uint32_t b, uint32_t c, uint32_t d, ui
 STUB static void stub_clear(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) { record('c', ENTRY_ESP, a, b, c, d, e); }
 STUB static int stub_cutscene(uint32_t mgr) { record('p', ENTRY_ESP, mgr, 0, 0, 0, 0); return cutscene_playing; }
 
+// the windows build passes no arguments, so no stack slot here is ours
+static int stub_cutscene_global(void)
+{
+	if (ncalls < 16)
+		calls[ncalls++].kind = 'p';
+	return cutscene_playing;
+}
+
 static void redirect(uint32_t at, void *to)
 {
 	uint8_t *p = (uint8_t *)at;
@@ -212,8 +263,50 @@ static void redirect(uint32_t at, void *to)
 	p[5] = 0xff, p[6] = 0xe0;
 }
 
+static uint32_t d3d_vp[6], d3d_rects[8], d3d_clear[5], d3d_state[2];
+static int d3d_calls[3];
+
+// d3d9 methods pop their own arguments, and may reuse the slots meanwhile
+static void __attribute__((stdcall)) dev_viewport(void *dev, uint32_t *vp)
+{
+	(void)dev;
+	memcpy(d3d_vp, vp, sizeof d3d_vp);
+	ncalls++, d3d_calls[0]++;
+	memset(vp, 0xee, sizeof d3d_vp);
+}
+
+static void __attribute__((stdcall)) dev_state(void *dev, uint32_t state, uint32_t value)
+{
+	(void)dev;
+	d3d_state[0] = state, d3d_state[1] = value;
+	ncalls++, d3d_calls[1]++;
+}
+
+static void __attribute__((stdcall)) dev_clear(void *dev, uint32_t count, uint32_t *rects, uint32_t flags,
+					       uint32_t colour, float z, uint32_t stencil)
+{
+	(void)dev;
+	memcpy(d3d_rects, rects, sizeof d3d_rects);
+	d3d_clear[0] = count, d3d_clear[1] = flags, d3d_clear[2] = colour, d3d_clear[4] = stencil;
+	memcpy(&d3d_clear[3], &z, 4);
+	ncalls++, d3d_calls[2]++;
+}
+
+static void *dev_vtable[0x60];
+static void *device[1] = {dev_vtable};
+static uint32_t gfx_holder[0x40];
+
 static void stub_render_calls(void)
 {
+	if (tg->pe) {
+		dev_vtable[0xbc / 4] = (void *)dev_viewport;
+		dev_vtable[0xe4 / 4] = (void *)dev_state;
+		dev_vtable[0xac / 4] = (void *)dev_clear;
+		gfx_holder[0xa4 / 4] = (uint32_t)device;
+		gfx[8 / 4] = (uint32_t)gfx_holder;
+		redirect(tg->cutscene_fn, stub_cutscene_global);
+		return;
+	}
 	redirect(tg->set_viewport, stub_viewport);
 	redirect(tg->set_scissor, stub_scissor);
 	redirect(tg->clear, stub_clear);
@@ -229,9 +322,14 @@ static void flash_viewport(uint32_t fn, int32_t *view)
 	static void *root[1];
 	uint32_t owner[0x20] = {0}, frame[8] = {0};
 	vtable[0x54 / 4] = (void *)capture;
+	vtable[0x50 / 4] = (void *)capture_this;
 	root[0] = vtable;
 	view[0] = (int32_t)root;
 	owner[0x44 / 4] = (uint32_t)view;
+	if (tg->pe) {
+		__asm__ volatile("call *%0" : : "r"(fn), "S"(owner) : "eax", "ecx", "edx", "memory", "cc");
+		return;
+	}
 	frame[3] = RENDER_CONTEXT;
 	int32_t *v = view;
 	uint32_t rc = RENDER_CONTEXT, *o = owner;
@@ -316,6 +414,7 @@ static void test_flash_viewport(uint32_t fn)
 		view[0x2c / 4] = cases[i][0], view[0x30 / 4] = cases[i][1];
 		view[0x3c / 4] = cases[i][2], view[0x40 / 4] = cases[i][3];
 		memset(seen, 0, sizeof seen);
+		set_window(cases[i][0], cases[i][1]);
 		flash_viewport(fn, view);
 		char name[64];
 		snprintf(name, sizeof name, "flash_viewport_%dx%d_w%d", cases[i][0], cases[i][1], cases[i][2]);
@@ -332,6 +431,7 @@ static int bars_drawn(uint32_t fn, int w, int h)
 	int32_t view[0x20] = {0};
 	view[0x10 / 4] = 1280, view[0x14 / 4] = 720;
 	view[0x2c / 4] = w, view[0x30 / 4] = h, view[0x3c / 4] = w, view[0x40 / 4] = h;
+	set_window(w, h);
 	ncalls = 0;
 	flash_viewport(fn, view);
 	int render = 0;
@@ -340,8 +440,41 @@ static int bars_drawn(uint32_t fn, int w, int h)
 	return render;
 }
 
+static void test_battle_bars_d3d(uint32_t fn)
+{
+	uint8_t *battle = (uint8_t *)tg->battle;
+	uint32_t *cutscenes = (uint32_t *)tg->cutscenes;
+	static const uint32_t vp[6] = {0, 0, 3440, 1440, 0, 0x3f800000};
+	static const uint32_t rects[8] = {0, 0, 440, 1440, 3000, 0, 3440, 1440};
+	static const uint32_t clear[5] = {2, 1, 0xff000000, 0x3f800000, 0};
+	*battle = 0, *cutscenes = 0;
+	int n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_off_outside_battle", n == 0, "render_calls=%d", n);
+	*battle = 1;
+	n = bars_drawn(fn, 2560, 1440);
+	expect("battle_bars_none_at_16x9", n == 0, "render_calls=%d", n);
+	memset(d3d_calls, 0, sizeof d3d_calls);
+	n = bars_drawn(fn, 3440, 1440);
+	int ok = n == 3 && d3d_calls[0] == 1 && d3d_calls[1] == 1 && d3d_calls[2] == 1 &&
+		 !memcmp(d3d_vp, vp, sizeof vp) && d3d_state[0] == 0xae && d3d_state[1] == 0 &&
+		 !memcmp(d3d_rects, rects, sizeof rects) && !memcmp(d3d_clear, clear, sizeof clear);
+	expect("battle_bars_sequence", ok, "render_calls=%d vp=%u,%u rect1_x2=%u rect2_x1=%u clear_count=%u colour=0x%08x",
+	       n, d3d_vp[2], d3d_vp[3], d3d_rects[2], d3d_rects[4], d3d_clear[0], d3d_clear[2]);
+	*cutscenes = 0x1234, cutscene_playing = 0;
+	n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_no_cutscene", n == 3, "render_calls=%d", n);
+	cutscene_playing = 1;
+	n = bars_drawn(fn, 3440, 1440);
+	expect("battle_bars_hidden_in_cutscene", n == 0, "render_calls=%d", n);
+	*battle = 0, *cutscenes = 0, cutscene_playing = 0;
+}
+
 static void test_battle_bars(uint32_t fn)
 {
+	if (tg->pe) {
+		test_battle_bars_d3d(fn);
+		return;
+	}
 	uint8_t *battle = (uint8_t *)tg->battle;
 	uint32_t *cutscenes = (uint32_t *)tg->cutscenes;
 	static const uint32_t want[6][5] = {
@@ -389,8 +522,7 @@ int main(int argc, char **argv)
 		printf("[unit] refused: usage cave_test PATCHED_EXE\n");
 		return 2;
 	}
-	map_exe(argv[1]);
-	tg = find_target();
+	tg = find_target(map_exe(argv[1]));
 	printf("[unit] target=%s\n", tg->name);
 	for (int i = 0; i < 2; i++)
 		if (tg->stage[i])
