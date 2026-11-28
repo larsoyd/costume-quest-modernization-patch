@@ -516,6 +516,145 @@ static void test_battle_bars(uint32_t fn)
 	*battle = 0, *cutscenes = 0, cutscene_playing = 0;
 }
 
+static uint32_t jmp_target(uint32_t site)
+{
+	uint8_t *p = (uint8_t *)site;
+	if (p[0] != 0xe9) {
+		printf("[unit] refused: no jmp at site 0x%08x (byte 0x%02x)\n", site, p[0]);
+		exit(1);
+	}
+	return site + 5 + *(int32_t *)(p + 1);
+}
+
+static int stair_mode, stair_calls;
+
+static void stub_player_step(uint8_t *ch, void *world, float dt)
+{
+	(void)world;
+	(void)dt;
+	stair_calls++;
+	float wx = *(float *)(ch + 0x20), wz = *(float *)(ch + 0x28);
+	float *pos = (float *)(ch + 0x40);
+	float *gpos = (float *)(*(uint8_t **)(ch + 4) + 0x40);
+	float spd = hypotf(wx, wz);
+	if (stair_mode == 1) {
+		if (spd < 0.10f) {
+			pos[0] -= 0.01f;
+		} else {
+			pos[0] += 0.21f;
+			pos[1] += 0.12f;
+		}
+	} else if (stair_mode == 2) {
+		if (spd < 0.10f) {
+			pos[0] -= 0.02f;
+			pos[2] += 0.04f;
+		} else {
+			pos[0] += 0.15f;
+			pos[1] += 0.12f;
+			pos[2] += 0.15f;
+		}
+	} else if (stair_mode == 3) {
+		pos[0] += 0.001f;
+	} else {
+		pos[0] += wx;
+		pos[2] += wz;
+	}
+	memcpy(gpos, pos, 12);
+}
+
+static void test_cq1_high_fps(void)
+{
+	if (strcmp(tg->name, "cq1-81338-linux") != 0)
+		return;
+	static uint32_t dev[0x600 / 4];
+	static uint32_t modes[6];
+	dev[0x588 / 4] = 0;
+	dev[0x57c / 4] = 1 << 6;
+	dev[0x584 / 4] = (uint32_t)modes;
+	gfx[1] = (uint32_t)dev;
+	*(uint32_t *)tg->gfx_ptr = (uint32_t)gfx;
+
+	uint32_t apply_rate = call_target(0x0872b71e);
+	static uint8_t simw[0xb00];
+	static const int rates[] = {30, 120, 180};
+	for (unsigned i = 0; i < 3; i++) {
+		memset(simw, 0, sizeof simw);
+		*(float *)(simw + 0xa4c) = 1.0f;
+		*(float *)(simw + 0xa50) = 0.25f;
+		modes[5] = (uint32_t)rates[i];
+		((void (*)(void *))apply_rate)(simw);
+		float period = *(float *)(simw + 0xa3c);
+		float flash_dt = *(float *)0x09175f6c;
+		float want = 1.0f / rates[i];
+		char name[64];
+		snprintf(name, sizeof name, "rate_all_worlds_%dhz", rates[i]);
+		expect(name, fabsf(period - want) < 1e-6f && fabsf(flash_dt - want) < 1e-6f,
+		       "want=%.6f period=%.6f flash=%.6f", want, period, flash_dt);
+	}
+
+	modes[5] = 180;
+	uint32_t p14 = call_target(0x088185de);
+	uint8_t nav[0x100] = {0};
+	*(uint32_t *)(nav + 0x78) = 13;
+	uint32_t fl = 0;
+	__asm__ volatile("call *%1\n\tpushfl\n\tpopl %0" : "=r"(fl) : "r"(p14), "b"(nav) : "eax", "memory", "cc");
+	int le14 = ((fl >> 6) & 1) || (((fl >> 7) & 1) != ((fl >> 11) & 1));
+	expect("path_tick14_180hz_under", *(uint32_t *)(nav + 0x78) == 14 && le14, "val=%u le=%d", *(uint32_t *)(nav + 0x78), le14);
+	*(uint32_t *)(nav + 0x78) = 84;
+	__asm__ volatile("call *%1\n\tpushfl\n\tpopl %0" : "=r"(fl) : "r"(p14), "b"(nav) : "eax", "memory", "cc");
+	int gt84 = !(((fl >> 6) & 1) || (((fl >> 7) & 1) != ((fl >> 11) & 1)));
+	expect("path_tick14_180hz_over", *(uint32_t *)(nav + 0x78) == 85 && gt84, "val=%u gt=%d", *(uint32_t *)(nav + 0x78), gt84);
+
+	redirect(0x08a03670, stub_player_step);
+	uint32_t stair_fn = jmp_target(0x08a03a3f);
+	uint8_t ch[0x100], ghost[0x80];
+
+	memset(ch, 0, sizeof ch);
+	memset(ghost, 0, sizeof ghost);
+	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x20) = 0.035f;
+	stair_mode = 1;
+	stair_calls = 0;
+	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 180.0f);
+	expect("stair_90deg_smooth_180hz",
+	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - 0.035f) < 0.002f && fabsf(*(float *)(ch + 0x44) - 0.020f) < 0.002f,
+	       "calls=%d x=%.4f y=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44));
+
+	memset(ch, 0, sizeof ch);
+	memset(ghost, 0, sizeof ghost);
+	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x20) = 0.025f;
+	*(float *)(ch + 0x28) = 0.025f;
+	stair_mode = 2;
+	stair_calls = 0;
+	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 180.0f);
+	expect("stair_45deg_smooth_180hz",
+	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - 0.025f) < 0.002f && fabsf(*(float *)(ch + 0x44) - 0.020f) < 0.002f,
+	       "calls=%d x=%.4f y=%.4f z=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44), *(float *)(ch + 0x48));
+
+	memset(ch, 0, sizeof ch);
+	memset(ghost, 0, sizeof ghost);
+	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x20) = 0.035f;
+	stair_mode = 3;
+	stair_calls = 0;
+	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 180.0f);
+	expect("stair_flat_wall_blocked",
+	       stair_calls == 2 && fabsf(*(float *)(ch + 0x40) - 0.001f) < 0.0005f && fabsf(*(float *)(ch + 0x44)) < 0.0005f,
+	       "calls=%d x=%.4f y=%.4f", stair_calls, *(float *)(ch + 0x40), *(float *)(ch + 0x44));
+
+	memset(ch, 0, sizeof ch);
+	memset(ghost, 0, sizeof ghost);
+	*(void **)(ch + 4) = ghost;
+	*(float *)(ch + 0x20) = 0.21f;
+	stair_mode = 0;
+	stair_calls = 0;
+	((void (*)(void *, void *, float))stair_fn)(ch, NULL, 1.0f / 30.0f);
+	expect("stair_30hz_passthrough",
+	       stair_calls == 1 && fabsf(*(float *)(ch + 0x40) - 0.21f) < 0.001f,
+	       "calls=%d x=%.4f", stair_calls, *(float *)(ch + 0x40));
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2) {
@@ -534,6 +673,7 @@ int main(int argc, char **argv)
 	stub_render_calls();
 	test_flash_viewport(call_target(tg->flash));
 	test_battle_bars(call_target(tg->flash));
+	test_cq1_high_fps();
 	printf("[unit] checks=%d failures=%d\n", checks, failures);
 	return failures != 0;
 }

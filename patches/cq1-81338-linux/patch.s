@@ -39,6 +39,65 @@
 	jmp	mode_match
 	.fill	7, 1, 0x90
 
+	.section .rate_scale_a,"ax"
+	push	eax
+	call	apply_rate
+	add	esp, 4
+	jmp	0x0872b777
+	.fill	76, 1, 0x90
+
+	.section .rate_scale_b,"ax"
+	push	ebx
+	call	apply_rate
+	add	esp, 4
+	jmp	0x087292c8
+	.fill	76, 1, 0x90
+
+	.section .step_retry,"ax"
+	jmp	stair_step
+
+	.section .rate_check,"ax"
+	call	rate_check
+	.fill	3, 1, 0x90
+
+	.section .bullet_step,"ax"
+	call	bullet_step
+	.fill	15, 1, 0x90
+
+	.section .path_tick4,"ax"
+	call	path_tick4
+	.fill	7, 1, 0x90
+
+	.section .path_tick14,"ax"
+	call	path_tick14
+	.fill	7, 1, 0x90
+
+	.section .conav_tick30,"ax"
+	call	conav_tick30
+	nop
+	nop
+
+	.section .fall_tick2_a,"ax"
+	call	fall_tick2_a
+	.fill	7, 1, 0x90
+
+	.section .fall_tick2_b,"ax"
+	call	fall_tick2_b
+	.fill	7, 1, 0x90
+
+	.section .loco_ticks,"ax"
+	call	loco_ticks
+	nop
+
+	.section .gamepad_event,"ax"
+	jmp	gamepad_event
+	nop
+	nop
+
+	.section .loop_event,"ax"
+	jmp	loop_event
+	.fill	10, 1, 0x90
+
 # library search path becomes runpath so the runtime's own sdl2 is preferred
 	.section .library_path,"a"
 	.long	0x1d
@@ -156,10 +215,10 @@ mouse_x:
 	pop	eax
 	ret
 
-# battles sit on a black matte at 16:9, so the side bars go black too
+# battles sit on a black matte and pause menus dim the sides outside 16:9
 battle_bars:
 	cmp	byte ptr ds:0x091a5710, 0
-	je	3f
+	je	pause_bars
 	pushad
 	mov	ebp, edx
 	mov	edi, ecx
@@ -263,3 +322,528 @@ mode_match:
 	cmp	ebx, edx
 	jb	1b
 	jmp	0x08a818f8
+
+# physics world fixed substep matches the active refresh period
+bullet_step:
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	cmp	eax, 30
+	jne	1f
+	mov	dword ptr [esp+0x1c], 0x3d088889
+	jmp	2f
+1:
+	push	eax
+	fld1
+	fidiv	dword ptr [esp]
+	pop	eax
+	fstp	dword ptr [esp+0x1c]
+2:
+	mov	dword ptr [esp+0x18], 1
+	pop	edx
+	pop	ecx
+	pop	eax
+	fld	dword ptr [esp+0x28]
+	ret
+
+loco_ticks:
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	push	eax
+	fild	dword ptr [esp]
+	pop	eax
+	fmul	dword ptr ds:0x08ed309c
+	fmul	dword ptr ds:0x08ed8524
+	pop	edx
+	pop	ecx
+	pop	eax
+	ret
+
+# forward joystick and controller events from the main sdl event loop
+loop_event:
+	lea	eax, [edx-0x400]
+	cmp	eax, 3
+	jbe	0x0848f88f
+	lea	eax, [edx-0x600]
+	cmp	eax, 0x54
+	jbe	0x0848f88f
+	jmp	0x0848f720
+
+	.section .cave_c,"ax"
+# all worlds and ui follow display refresh, keeping 30 Hz constants at 30 Hz
+cur_rate:
+	mov	eax, ds:0x09192980
+	test	eax, eax
+	jz	9f
+	mov	eax, [eax+4]
+	test	eax, eax
+	jz	9f
+	mov	ecx, [eax+0x588]
+	mov	edx, [eax+0x57c]
+	shr	edx, 6
+	cmp	ecx, edx
+	jae	9f
+	mov	edx, [eax+0x584]
+	lea	ecx, [ecx+ecx*2]
+	mov	eax, [edx+ecx*8+0x14]
+	cmp	eax, 30
+	jl	9f
+	cmp	eax, 240
+	jle	8f
+	mov	eax, 240
+8:
+	ret
+9:
+	mov	eax, 30
+	ret
+
+apply_rate:
+	push	ebx
+	push	ecx
+	push	edx
+	mov	ebx, [esp+16]
+	call	cur_rate
+	fld	dword ptr [ebx+0xa4c]
+	cmp	eax, 30
+	jne	1f
+	fld	dword ptr ds:0x08ed309c
+	fst	dword ptr ds:0x09175f6c
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0xa3c]
+	fld	dword ptr ds:0x08ecf968
+	fdiv	st, st(1)
+	fstp	dword ptr [ebx+0xa40]
+	jmp	2f
+1:
+	push	eax
+	fild	dword ptr [esp]
+	fld1
+	fdiv	st, st(1)
+	fst	dword ptr ds:0x09175f6c
+	fmul	st, st(2)
+	fstp	dword ptr [ebx+0xa3c]
+	fdiv	st, st(1)
+	fstp	dword ptr [ebx+0xa40]
+	pop	eax
+2:
+	fld	dword ptr [ebx+0xa50]
+	fmul	st(1), st
+	fxch	st(1)
+	fstp	dword ptr [ebx+0xa44]
+	mov	byte ptr [ebx+0xa54], 0
+	fld1
+	fadd	dword ptr ds:0x08f17788
+	fxch	st(1)
+	fucomip	st, st(1)
+	fstp	st(0)
+	mov	ecx, 2
+	mov	edx, 8
+	cmova	ecx, edx
+	push	ecx
+	xor	edx, edx
+	mov	ecx, 30
+	div	ecx
+	pop	ecx
+	imul	ecx, eax
+	mov	[ebx+0xa34], ecx
+	pop	edx
+	pop	ecx
+	pop	ebx
+	ret
+
+# flag a rate change so every world picks up a new display mode
+rate_check:
+	mov	eax, [esp+8]
+	push	ecx
+	push	edx
+	push	eax
+	call	cur_rate
+	mov	ecx, eax
+	pop	eax
+	push	ecx
+	fild	dword ptr [esp]
+	fdiv	dword ptr [eax+0xa4c]
+	fsub	dword ptr [eax+0xa40]
+	fabs
+	fld	dword ptr ds:0x08eca008
+	fcomip	st, st(1)
+	fstp	st(0)
+	pop	ecx
+	ja	1f
+	mov	byte ptr [eax+0xa54], 1
+1:
+	pop	edx
+	pop	ecx
+	fld	dword ptr [esp+0xc]
+	ret
+
+# scale tick-count thresholds by cur_rate / 30 so wall-clock timeouts hold
+scale_ecx:
+	push	eax
+	push	edx
+	push	ecx
+	call	cur_rate
+	pop	ecx
+	imul	eax, ecx
+	xor	edx, edx
+	mov	ecx, 30
+	div	ecx
+	mov	ecx, eax
+	pop	edx
+	pop	eax
+	ret
+
+path_tick4:
+	push	ecx
+	mov	ecx, 4
+	call	scale_ecx
+	mov	eax, [ebx+0x74]
+	add	eax, 1
+	mov	[ebx+0x74], eax
+	cmp	eax, ecx
+	pop	ecx
+	ret
+
+path_tick14:
+	push	ecx
+	mov	ecx, 14
+	call	scale_ecx
+	mov	eax, [ebx+0x78]
+	add	eax, 1
+	mov	[ebx+0x78], eax
+	cmp	eax, ecx
+	pop	ecx
+	ret
+
+conav_tick30:
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	mov	[ebx+0x28], eax
+	pop	edx
+	pop	ecx
+	pop	eax
+	ret
+
+fall_tick2_a:
+	push	ecx
+	mov	ecx, 2
+	call	scale_ecx
+	mov	eax, [ebx+0x14]
+	add	eax, 1
+	mov	[ebx+0x14], eax
+	cmp	eax, ecx
+	pop	ecx
+	ret
+
+fall_tick2_b:
+	push	ecx
+	mov	ecx, 2
+	call	scale_ecx
+	mov	edx, [ebx+0x14]
+	add	edx, 1
+	mov	[ebx+0x14], edx
+	cmp	edx, ecx
+	pop	ecx
+	ret
+
+	.section .cave_d,"ax"
+# smooth per-frame stair climb when a short step is pushed back by a step bevel
+	.set	F, 0x190
+	.set	P, F+12
+stair_step:
+	fld	dword ptr ds:0x08ed309c
+	fdiv	dword ptr [esp+12]
+	fld	dword ptr ds:min_ratio
+	fcomip	st, st(1)
+	jb	1f
+	fstp	st(0)
+	jmp	0x08a03670
+1:
+	push	esi
+	push	edi
+	push	ebx
+	sub	esp, F
+	fstp	dword ptr [esp+0x178]
+	mov	ebx, [esp+P+4]
+	lea	edi, [esp+0x10]
+	call	snap_save
+	call	one_step
+	fld	dword ptr [ebx+0x20]
+	fmul	st, st(0)
+	fld	dword ptr [ebx+0x28]
+	fmul	st, st(0)
+	faddp	st(1), st
+	fst	dword ptr [esp+0x17c]
+	fld	dword ptr ds:min_walk_sq
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	9f
+	call	fwd_dot
+	fld	dword ptr [esp+0x17c]
+	fmul	dword ptr ds:0x08eca008
+	fcomip	st, st(1)
+	fstp	st(0)
+	jbe	9f
+	lea	edi, [esp+0xc4]
+	call	snap_save
+	lea	esi, [esp+0x10]
+	call	snap_load
+	fld	dword ptr [esp+0x178]
+	fld	dword ptr [ebx+0x20]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x20]
+	fld	dword ptr [ebx+0x24]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x24]
+	fld	dword ptr [ebx+0x28]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x28]
+	fstp	st(0)
+	call	one_step
+	lea	esi, [esp+0x24]
+	lea	edi, [ebx+0x20]
+	mov	ecx, 3
+	rep	movsd
+	fld	dword ptr [ebx+0x44]
+	fsub	dword ptr [esp+0x4c]
+	fld	dword ptr ds:min_climb_y
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	8f
+	call	fwd_dot
+	fld	dword ptr [esp+0x17c]
+	fmul	dword ptr ds:0x08eca008
+	fmul	dword ptr [esp+0x178]
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	8f
+	# advance smoothly by 1 / ratio of the climb vector instead of jumping 6x
+	fld1
+	fdiv	dword ptr [esp+0x178]
+	mov	edx, [ebx+4]
+	fld	dword ptr [ebx+0x40]
+	fsub	dword ptr [esp+0x48]
+	fmul	st, st(1)
+	fadd	dword ptr [esp+0x48]
+	fst	dword ptr [ebx+0x40]
+	fstp	dword ptr [edx+0x40]
+	fld	dword ptr [ebx+0x44]
+	fsub	dword ptr [esp+0x4c]
+	fmul	st, st(1)
+	fadd	dword ptr [esp+0x4c]
+	fst	dword ptr [ebx+0x44]
+	fstp	dword ptr [edx+0x44]
+	fld	dword ptr [ebx+0x48]
+	fsub	dword ptr [esp+0x50]
+	fmul	st, st(1)
+	fadd	dword ptr [esp+0x50]
+	fst	dword ptr [ebx+0x48]
+	fstp	dword ptr [edx+0x48]
+	fstp	st(0)
+	jmp	9f
+8:
+	lea	esi, [esp+0xc4]
+	call	snap_load
+9:
+	add	esp, F
+	pop	ebx
+	pop	edi
+	pop	esi
+	ret
+
+one_step:
+	mov	eax, [esp+P+8]
+	mov	[esp+4], eax
+	mov	eax, [esp+P+12]
+	mov	[esp+8], eax
+	mov	eax, [esp+P+16]
+	mov	[esp+12], eax
+	jmp	0x08a03670
+
+# signed horizontal progress along walk direction, in st0
+fwd_dot:
+	fld	dword ptr [ebx+0x40]
+	fsub	dword ptr [esp+0x48]
+	fmul	dword ptr [ebx+0x20]
+	fld	dword ptr [ebx+0x48]
+	fsub	dword ptr [esp+0x50]
+	fmul	dword ptr [ebx+0x28]
+	faddp	st(1), st
+	ret
+
+# character state without its contact array, then the body position
+snap_save:
+	lea	esi, [ebx+0xc]
+	mov	ecx, 26
+	rep	movsd
+	lea	esi, [ebx+0x84]
+	mov	ecx, 15
+	rep	movsd
+	mov	esi, [ebx+4]
+	add	esi, 0x40
+	mov	ecx, 4
+	rep	movsd
+	ret
+
+snap_load:
+	lea	edi, [ebx+0xc]
+	mov	ecx, 26
+	rep	movsd
+	lea	edi, [ebx+0x84]
+	mov	ecx, 15
+	rep	movsd
+	mov	edi, [ebx+4]
+	add	edi, 0x40
+	mov	ecx, 4
+	rep	movsd
+	ret
+
+# reopen a controller on hotplug even if the prior handle was null or disconnected
+gamepad_event:
+	cmp	dword ptr [edx], 0x653
+	jne	5f
+	mov	eax, [ebx+0xc]
+	test	eax, eax
+	jz	1f
+	cmp	byte ptr [ebx+0x110], 0
+	jne	4f
+1:
+	mov	ecx, [edx+8]
+	cmp	dword ptr [ebx+0x118], -1
+	je	2f
+	cmp	ecx, [ebx+0x118]
+	jne	4f
+2:
+	push	esi
+	push	ecx
+	test	eax, eax
+	jz	3f
+	sub	esp, 12
+	mov	[esp], eax
+	call	0x08400cb0
+	add	esp, 12
+	mov	dword ptr [ebx+0xc], 0
+3:
+	mov	eax, [esp]
+	sub	esp, 12
+	mov	[esp], eax
+	call	0x08402120
+	add	esp, 12
+	test	eax, eax
+	jz	7f
+	mov	eax, [esp]
+	sub	esp, 12
+	mov	[esp], eax
+	call	0x084016b0
+	add	esp, 12
+	test	eax, eax
+	jz	7f
+	mov	esi, eax
+	mov	[ebx+0xc], esi
+	mov	dword ptr [ebx+0x114], 2
+	mov	eax, [esp]
+	mov	[ebx+0x118], eax
+	sub	esp, 12
+	mov	[esp], esi
+	call	0x08400f80
+	add	esp, 12
+	test	eax, eax
+	jz	7f
+	sub	esp, 12
+	mov	[esp], eax
+	call	0x084011b0
+	add	esp, 12
+	mov	[ebx+0x11c], eax
+	mov	byte ptr [ebx+0x110], 1
+7:
+	pop	ecx
+	pop	esi
+4:
+	jmp	0x089608c0
+5:
+	mov	ecx, [ebx+0xc]
+	test	ecx, ecx
+	je	0x089608c0
+	jmp	0x089608a3
+
+	.balign	4
+min_ratio:
+	.float	1.5
+min_walk_sq:
+	.float	1e-10
+min_climb_y:
+	.float	0.002
+pause_dim:
+	.long	0, 0, 0, 0x3f0ccccd
+
+pause_bars:
+	pushad
+	mov	ebp, edx
+	mov	edi, ecx
+	mov	eax, ds:0x09182dd0
+	test	eax, eax
+	jz	9f
+	sub	esp, 16
+	mov	[esp], eax
+	call	0x086041d0
+	add	esp, 16
+	test	eax, eax
+	jz	9f
+	mov	eax, [eax+0x14]
+	test	eax, eax
+	jz	9f
+	cmp	ebx, [eax+0x154]
+	je	1f
+	cmp	ebx, [eax+0x158]
+	jne	9f
+1:
+	sub	esp, 64
+	xor	eax, eax
+	mov	[esp+0x20], eax
+	mov	[esp+0x24], eax
+	push	edi
+	fild	dword ptr [esp]
+	pop	eax
+	fstp	dword ptr [esp+0x28]
+	fild	dword ptr [esi+0x30]
+	fst	dword ptr [esp+0x2c]
+	fstp	dword ptr [esp+0x3c]
+	mov	eax, [esi+0x2c]
+	sub	eax, edi
+	push	eax
+	fild	dword ptr [esp]
+	pop	eax
+	fstp	dword ptr [esp+0x30]
+	mov	dword ptr [esp+0x34], 0
+	fild	dword ptr [esi+0x2c]
+	fstp	dword ptr [esp+0x38]
+	lea	eax, [esp+0x20]
+	call	dim_blit
+	lea	eax, [esp+0x30]
+	call	dim_blit
+	add	esp, 64
+9:
+	popad
+	ret
+
+dim_blit:
+	sub	esp, 44
+	mov	edx, ds:0x09192980
+	mov	edx, [edx+0x130]
+	mov	ecx, [ebp+0x12ec]
+	mov	[esp], ebp
+	mov	[esp+4], edx
+	mov	[esp+8], ecx
+	mov	dword ptr [esp+12], 0x08f13088
+	mov	dword ptr [esp+16], 0
+	mov	[esp+20], eax
+	mov	dword ptr [esp+24], offset pause_dim
+	mov	dword ptr [esp+28], 0
+	call	0x088ff7b0
+	add	esp, 44
+	ret
