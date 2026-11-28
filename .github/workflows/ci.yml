@@ -61,10 +61,6 @@ jobs:
           tar -C dist/linux -czf dist/$name-linux.tar.gz $name
           (cd dist/windows && zip -qr ../$name-windows.zip $name)
           (cd dist && sha256sum $name-linux.tar.gz $name-windows.zip | tee SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release
-          path: dist/*.*
       - name: attach to draft release
         if: inputs.release != ''
         env:
@@ -104,10 +100,6 @@ jobs:
           echo "OUT=CostumeQuest-WidescreenFix-$v.run" >> "$GITHUB_ENV"
           "$IFW_BIN/binarycreator" --offline-only -c installer/config/config.xml -p installer/packages "CostumeQuest-WidescreenFix-$v.run"
           sha256sum "CostumeQuest-WidescreenFix-$v.run"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: CostumeQuest-WidescreenFix-*.run
       - name: attach to draft release
         if: github.event_name == 'workflow_dispatch' && inputs.release != ''
         env:
