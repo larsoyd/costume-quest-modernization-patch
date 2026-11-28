@@ -22,15 +22,18 @@ Every change is a small rewrite of the executable, checked against the expected 
 | Mouse | Shifts the mouse position into that centred frame before Flash sees it, so clicks and hover land where the menu is drawn. |
 | Speech bubbles and markers | Converts screen positions into the centred frame with the real width of the window, so they stay on the character. |
 | Battle menus | The same conversion for battle actors and the action menu. |
-| Visibility | The game's visibility camera uses the real window aspect once it is wider than 16:9. |
+| Visibility | The game's visibility camera and its inverse use the real window aspect once it is wider than 16:9. |
+| Battle frame | While the game shows its battle border, the areas beside the centred frame are cleared to black, as the border sits on a black matte at 16:9. Battle cutscenes still use the full width. |
+| SDL2 (Linux) | The executable's library path entry becomes a lower priority search path, so the current SDL2 from Steam's runtime is used instead of the 2013 development snapshot in the game folder. That is what makes controllers work. The game's other libraries are still found in its folder. |
+| Saved display mode | The game looks up the saved resolution and refresh rate exactly. A rate saved through the old SDL2 can be 1 Hz below what current SDL2 lists, such as 179 against 180, so the lookup now falls back to the same resolution within 1 Hz when there is no exact match. |
 
-On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The new code lives in two functions of the executable that nothing calls, which the build tool checks for size.
+On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The library path and the display mode lookup apply at every size. The new code lives in two functions of the executable that nothing calls, which the build tool checks for size.
 
 ## What it does not change
 
 - The 3D field of view. It is already correct on wide screens.
 - The frame rate. Gameplay is drawn once per game tick, which is 30 per second. Menus and the pause screen run at the display rate. Running the game logic faster keeps the game speed in testing, but collisions change with the tick length and the player got stuck in one spot at 120 ticks per second. That is not safe to ship.
-- Cutscenes. They are rendered in game and already fill the full width. There are no pre-rendered videos.
+- Cutscenes. They are rendered in game and already fill the full width. The Linux build has no video player and no pre-rendered videos.
 
 ## Building the patch
 

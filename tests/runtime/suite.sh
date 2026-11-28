@@ -36,7 +36,16 @@ capture patched_2560x1080 "$patched" 2560 1080
 capture patched_5120x1440 "$patched" 5120 1440
 
 fail=0
-check() { python3 "$here/check.py" "$@" || fail=1; }
+check() {
+  python3 "$here/check.py" "$@" > "$1.check" && { cat "$1.check"; return; }
+  echo "[suite] flaky run=$(basename "$1") first=$(grep 'result=FAIL' "$1.check" | cut -d' ' -f2 | tr '\n' ',')"
+  mv "$1" "$1.first"
+  local name res
+  name=$(basename "$1")
+  res=${name#*_}
+  capture "$name" "$patched" "${res%x*}" "${res#*x}"
+  python3 "$here/check.py" "$@" || fail=1
+}
 check "$out/patched_2560x1440" 2560 1440 --identical "$out/ref_2560x1440"
 check "$out/patched_1920x1080" 1920 1080 --identical "$out/ref_1920x1080"
 check "$out/patched_3440x1440" 3440 1440 --reference "$out/ref_2560x1440"

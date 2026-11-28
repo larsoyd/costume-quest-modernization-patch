@@ -1,0 +1,128 @@
+# <p align="center">Costume Quest - Widescreen Fix</p>
+
+<table align="center">
+  <tr><td align="center">
+    <img src="docs/screenshot-3440x1440.jpg" alt="Costume Quest exploring at 3440x1440" width="560">
+    <br>
+    <b>Resolution: 3440x1440</b>
+  </td></tr>
+  <tr><td align="center">
+    <img src="docs/screenshot-3440x1440-battle.jpg" alt="Costume Quest battle at 3440x1440" width="560">
+    <br>
+    <b>Resolution: 3440x1440</b>
+  </td></tr>
+  <tr><td align="center">
+    <img src="docs/screenshot-5120x1440.jpg" alt="Costume Quest exploring at 5120x1440" width="560">
+    <br>
+    <b>Resolution: 5120x1440</b>
+  </td></tr>
+</table>
+
+<p align="center">
+  <a href="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
+
+This is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. It also fixes controllers not working in the Linux version.
+
+The game's 3D view already widens on wide screens, but everything on top of it breaks. Menus and the HUD are scaled up and cut off at the top and bottom, the mouse misses what it points at, speech bubbles and battle menus drift away from the characters, and the battle card shows the world around its edges. With the fix the interface is drawn in a centred 16:9 frame exactly as on a 16:9 screen, the mouse, bubbles and battle menus line up with what you see, and the world still fills the whole width.
+
+This is an unofficial fix. It ships no game code or assets. The installer only changes the game executable you already have from Steam and keeps a backup of the original. It can be undone with the uninstaller or by verifying the game files in Steam.
+
+How it works is in [docs/how-it-works.md](docs/how-it-works.md), and how it is tested in [docs/testing.md](docs/testing.md).
+
+---
+
+## What it fixes
+
+- Menus, the HUD and the pause screen in a centred 16:9 frame instead of cropped.
+- Mouse hover and clicks land on the menu item under the pointer.
+- Speech bubbles and battle menus stay on their character.
+- Black side bars around the battle card, as at 16:9.
+- What the game counts as on screen matches the wider view.
+- Linux: the game uses Steam's current SDL2 instead of the outdated copy it ships with, so controllers work. Resolutions saved with the old SDL2 still apply.
+
+On a 16:9 or narrower screen the game behaves exactly as before.
+
+## Requirements
+
+- Costume Quest from Steam (app 115100, build 81338), the native **Linux** version.
+- A 64-bit Linux desktop.
+
+Costume Quest 2 and the Windows version are not supported yet.
+
+The fix only works with this executable, which the installer checks:
+
+| file | checksum |
+| --- | --- |
+| original `Cq.bin.x86` sha256 | `8a2067b258523b6496c4b8af8d99e82e6fb5fc097b56321f4274f5405e8c1a33` |
+| patched `Cq.bin.x86` sha256 | `4c22f22b6024ac048f5e2d16f9728fe6481569fea897de52e1e4cbf66fb69f6b` |
+
+If the installer refuses your copy, verify the game files in Steam and try again.
+
+## Install
+
+Download `CostumeQuest-WidescreenFix-linux.tar.gz` from the [releases page](https://github.com/larsoyd/costume-quest-widescreen-fix/releases), extract it and run the tool from a terminal. The game must not be running.
+
+```sh
+tar xf CostumeQuest-WidescreenFix-linux.tar.gz
+cd CostumeQuest-WidescreenFix
+./cq-widescreen install
+```
+
+It finds the game in your Steam libraries, including extra library folders and Flatpak Steam. Add `--game-dir` with the game folder if it finds more than one copy or none.
+
+What it does:
+
+1. Checks the checksum of `Cq.bin.x86`. It stops if the file is a version it doesn't know.
+2. Copies the original to `Cq.bin.x86.cqwide-original` and checks the copy.
+3. Builds the patched file next to the game, checks its checksum and moves it into place.
+
+Then pick your resolution in the game's options, or use the config command below.
+
+## Resolution and refresh rate
+
+The game keeps its display settings in `~/.local/share/doublefine/costumequest/options.sav`. The config command shows or changes them without starting the game:
+
+```sh
+./cq-widescreen config
+./cq-widescreen config --resolution 3440x1440 --refresh 144 --vsync on
+./cq-widescreen config --restore
+```
+
+Use a refresh rate your screen offers at that resolution, as the game lists it. The first change keeps a copy of your previous settings, and `--restore` puts it back.
+
+## Uninstall
+
+```sh
+./cq-widescreen uninstall
+```
+
+It puts the original executable back and removes the backup. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
+
+## Without the tool
+
+The same patch as a shell script, with nothing to install:
+
+```sh
+git clone https://github.com/larsoyd/costume-quest-widescreen-fix
+cd costume-quest-widescreen-fix
+./install.sh
+./uninstall.sh
+```
+
+`install.sh` takes `--game-dir` like the tool.
+
+## Troubleshooting
+
+- `refused: unknown executable`: the game is a different build, or something else has changed it. Verify the game files in Steam and try again.
+- `refused: no supported game found`: add `--game-dir` with the folder that contains `Cq.bin.x86`.
+- `refused: backup ... is not the original`: there is already a different file called `Cq.bin.x86.cqwide-original`. Move it somewhere else and run the installer again.
+- The game starts at 1280x720: the saved resolution or refresh rate isn't offered by your screen. Pick one in the game's options or set it with `config`.
+
+## Credits
+
+Costume Quest was developed and published by Double Fine Productions. Its interface uses Scaleform GFx by Autodesk. This project isn't affiliated with either, and the game names and trademarks belong to their owners.
+
+## License
+
+The scripts, tools, tests and documentation here are under the MIT License, see `LICENSE`. It covers this project's own files, not the game.

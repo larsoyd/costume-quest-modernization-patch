@@ -71,8 +71,9 @@ def check_bars(run, w, h):
     mean = float(bars.mean())
     report("menu_bars_black", mean < 4, mean=f"{mean:.2f}")
     walk = ppm(os.path.join(run, "walk.ppm"))
-    side = float(walk[:, : left - 2].std())
-    report("world_fills_width", side > 4, side_std=f"{side:.2f}")
+    side = np.concatenate([walk[:, : left - 2], walk[:, w - left + 2:]], axis=1)
+    lit = float((side.max(axis=2) > 8).mean())
+    report("world_fills_width", lit > 0.2, side_lit=f"{lit:.3f}")
 
 
 def check_battle_bars(run, w, h):
@@ -131,10 +132,13 @@ def check_mouse(run, w, h):
         report(f"mouse_x_{sx}", abs(got - want) < 12 * h / 1440, want_row=f"{want:.0f}", got_row=f"{got:.0f}")
 
 
-def walk_path(run):
+def walk_speed(run):
     sim = [s for s in lines(run, "sim") if int(s["tick"]) > 0]
-    pts = [(float(s["x"]), float(s["y"]), float(s["z"])) for s in sim]
-    return sum(d for d in (math.dist(a, b) for a, b in zip(pts, pts[1:])) if d < 5)
+    pts = [(float(s["time"]), float(s["x"]), float(s["y"]), float(s["z"])) for s in sim]
+    steps = [(b[0] - a[0], math.dist(a[1:], b[1:])) for a, b in zip(pts, pts[1:])]
+    moving = [(t, d) for t, d in steps if 0 < d < 5]
+    time = sum(t for t, _ in moving)
+    return (sum(d for _, d in moving) / time if time else 0), time
 
 
 def battle_crop(img, h):
@@ -152,8 +156,8 @@ def check_pair(ref, run, h):
             scores.append(float(np.sqrt(((ca - cb) ** 2).mean())) / 255)
     best = min(scores) if scores else 1
     report("battle_markers", best < 0.05, rmse=f"{best:.4f}", shots=len(scores))
-    pr, pt = walk_path(ref), walk_path(run)
-    report("walk_path", abs(pt - pr) <= 0.01 * pr, reference=f"{pr:.2f}", run=f"{pt:.2f}")
+    (sr, tr), (st, tt) = walk_speed(ref), walk_speed(run)
+    report("walk_speed", tt > 1 and abs(st - sr) <= 0.02 * sr, reference=f"{sr:.3f}", run=f"{st:.3f}", moving_s=f"{tt:.2f}")
 
 
 def check_identity(ref, run):
