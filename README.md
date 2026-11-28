@@ -53,7 +53,15 @@ If the installer refuses your copy, verify the game files in Steam and try again
 
 The installers are on the [releases page](https://github.com/larsoyd/costume-quest-widescreen-fix/releases). The game must not be running.
 
-### Installer
+---
+
+### Windows
+
+TODO
+
+---
+
+### Linux
 
 Download `CostumeQuest-WidescreenFix-1.0.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
@@ -74,9 +82,7 @@ It puts a small tool and an uninstaller in `~/.local/share/costume-quest-widescr
 3. Builds the patched file next to the game, checks its checksum and moves it into place.
 4. Writes the resolution and refresh rate to the game's settings and keeps the previous ones.
 
-### Command line
-
-`CostumeQuest-WidescreenFix-linux.tar.gz` has the same tool for a terminal:
+The release also has `CostumeQuest-WidescreenFix-linux.tar.gz` with the same tool for a terminal:
 
 ```sh
 tar xf CostumeQuest-WidescreenFix-linux.tar.gz
@@ -105,6 +111,14 @@ Run `~/.local/share/costume-quest-widescreen-fix/uninstall-widescreen-fix` and c
 Either way the original executable and your previous settings come back. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
 
 ## Without the tool
+
+### Windows
+
+TODO
+
+---
+
+### Linux
 
 The same patch as a shell script, with nothing to install:
 
