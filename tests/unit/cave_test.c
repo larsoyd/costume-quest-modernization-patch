@@ -10,11 +10,20 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define GFX_PTR 0x09192980u
-#define SITE_FLASH 0x0853290cu
-#define SITE_MOUSE 0x0853039fu
-#define SITE_SIM 0x086e7ce1u
-#define SITE_ENTITY 0x08b36ab8u
+struct target {
+	const char *name;
+	uint32_t gfx_ptr, window_field, size_field;
+	uint32_t flash, mouse, sim[2], stage[2];
+	int flash_in_ecx, mouse_in_ebx, stage_in_xmm;
+};
+
+static const struct target targets[] = {
+	{"cq1-81338-linux", 0x09192980, 0xcc, 0x20, 0x0853290c, 0x0853039f,
+	 {0x086e7ce1, 0}, {0x08b36ab8, 0}, 0, 0, 0},
+	{"cq2-444696-linux", 0x08c87300, 0xe0, 0x24, 0x080d8e59, 0x080d826f,
+	 {0x0811117d, 0x081111d7}, {0x08490a7b, 0x084be12d}, 1, 1, 1},
+};
+static const struct target *tg;
 
 static int failures, checks;
 
@@ -71,32 +80,69 @@ static uint32_t call_target(uint32_t site)
 	return site + 5 + *(int32_t *)(p + 1);
 }
 
+static int is_call(uint32_t site)
+{
+	return *(uint8_t *)site == 0xe8;
+}
+
+static const struct target *find_target(void)
+{
+	for (unsigned i = 0; i < sizeof targets / sizeof *targets; i++)
+		if (is_call(targets[i].flash) && is_call(targets[i].mouse) && is_call(targets[i].sim[0]))
+			return &targets[i];
+	printf("[unit] refused: no known patched build at the expected addresses\n");
+	exit(1);
+}
+
 static uint32_t window[0x30];
 static uint32_t gfx[0x40];
 
 static void set_window(int w, int h)
 {
-	((uint16_t *)window)[0x10] = w;
-	((uint16_t *)window)[0x11] = h;
-	gfx[0xcc / 4] = (uint32_t)window;
-	*(uint32_t *)GFX_PTR = (uint32_t)gfx;
+	((uint16_t *)window)[tg->size_field / 2] = w;
+	((uint16_t *)window)[tg->size_field / 2 + 1] = h;
+	gfx[tg->window_field / 4] = (uint32_t)window;
+	*(uint32_t *)tg->gfx_ptr = (uint32_t)gfx;
 }
 
-static float stage_x(uint32_t fn, float x)
+static float stage_x(uint32_t fn, float x, int reg)
 {
 	float r;
-	__asm__ volatile("flds %1\n\tcall *%2\n\tfstps %0" : "=m"(r) : "m"(x), "r"(fn) : "memory", "cc");
+	if (!tg->stage_in_xmm)
+		__asm__ volatile("flds %1\n\tcall *%2\n\tfstps %0" : "=m"(r) : "m"(x), "r"(fn) : "memory", "cc");
+	else if (reg == 0)
+		__asm__ volatile("movss %1, %%xmm0\n\tcall *%2\n\tmovss %%xmm0, %0"
+				 : "=m"(r) : "m"(x), "r"(fn) : "xmm0", "memory", "cc");
+	else
+		__asm__ volatile("movss %1, %%xmm1\n\tcall *%2\n\tmovss %%xmm1, %0"
+				 : "=m"(r) : "m"(x), "r"(fn) : "xmm1", "memory", "cc");
 	return r;
 }
 
+static int frame_kept;
+
 static int mouse_x(uint32_t fn, int x)
 {
-	int out;
-	__asm__ volatile("sub $0x40, %%esp\n\t"
-			 "movl %2, 0x14(%%esp)\n\t"
+	int out = x;
+	if (!tg->mouse_in_ebx) {
+		__asm__ volatile("sub $0x40, %%esp\n\t"
+				 "movl %2, 0x14(%%esp)\n\t"
+				 "call *%1\n\t"
+				 "add $0x40, %%esp"
+				 : "=&d"(out) : "r"(fn), "r"(x) : "memory", "cc");
+		frame_kept = 1;
+		return out;
+	}
+	uint8_t frame[0x40];
+	memset(frame, 0xff, sizeof frame);
+	__asm__ volatile("push %%ebp\n\t"
+			 "lea 0x40(%2), %%ebp\n\t"
 			 "call *%1\n\t"
-			 "add $0x40, %%esp"
-			 : "=&d"(out) : "r"(fn), "r"(x) : "memory", "cc");
+			 "pop %%ebp"
+			 : "+b"(out) : "S"(fn), "D"(frame) : "memory", "cc");
+	int32_t flag;
+	memcpy(&flag, frame + 0x40 - 0x38, 4);
+	frame_kept = frame[0x40 - 0x34] == 0 && flag == 1;
 	return out;
 }
 
@@ -131,7 +177,12 @@ static void flash_viewport(uint32_t fn, int32_t *view)
 	root[0] = vtable;
 	view[0] = (int32_t)root;
 	owner[0x44 / 4] = (uint32_t)view;
-	__asm__ volatile("call *%0" : : "r"(fn), "b"(owner) : "eax", "ecx", "edx", "memory", "cc");
+	if (tg->flash_in_ecx) {
+		int32_t *v = view;
+		__asm__ volatile("call *%1" : "+c"(v) : "r"(fn) : "eax", "edx", "memory", "cc");
+	} else {
+		__asm__ volatile("call *%0" : : "r"(fn), "b"(owner) : "eax", "ecx", "edx", "memory", "cc");
+	}
 }
 
 static float expected_stage(float x, int w, int h)
@@ -141,16 +192,16 @@ static float expected_stage(float x, int w, int h)
 	return ((x - 0.5f) * (9.0f * w / (16.0f * h)) + 0.5f) * 1280;
 }
 
-static void test_stage_x(uint32_t fn)
+static void test_stage_x(uint32_t fn, int reg)
 {
 	static const int sizes[][2] = {{1920, 1080}, {2560, 1440}, {1024, 768}, {3440, 1440}, {2560, 1080}, {5120, 1440}};
 	static const float xs[] = {0, 0.25f, 0.5f, 0.9f, 1};
 	for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; i++)
 		for (unsigned j = 0; j < sizeof xs / sizeof *xs; j++) {
 			set_window(sizes[i][0], sizes[i][1]);
-			float got = stage_x(fn, xs[j]), want = expected_stage(xs[j], sizes[i][0], sizes[i][1]);
+			float got = stage_x(fn, xs[j], reg), want = expected_stage(xs[j], sizes[i][0], sizes[i][1]);
 			char name[64];
-			snprintf(name, sizeof name, "stage_x_%dx%d_%.2f", sizes[i][0], sizes[i][1], xs[j]);
+			snprintf(name, sizeof name, "stage_x%d_%dx%d_%.2f", reg, sizes[i][0], sizes[i][1], xs[j]);
 			expect(name, fabsf(got - want) < 0.01f, "want=%.3f got=%.3f", want, got);
 		}
 }
@@ -166,7 +217,7 @@ static void test_mouse_x(uint32_t fn)
 		int got = mouse_x(fn, cases[i][2]);
 		char name[64];
 		snprintf(name, sizeof name, "mouse_x_%dx%d_%d", cases[i][0], cases[i][1], cases[i][2]);
-		expect(name, got == cases[i][3], "want=%d got=%d", cases[i][3], got);
+		expect(name, got == cases[i][3] && frame_kept, "want=%d got=%d frame_kept=%d", cases[i][3], got, frame_kept);
 	}
 }
 
@@ -218,10 +269,16 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	map_exe(argv[1]);
-	test_stage_x(call_target(SITE_ENTITY));
-	test_mouse_x(call_target(SITE_MOUSE));
-	test_sim_aspect(call_target(SITE_SIM));
-	test_flash_viewport(call_target(SITE_FLASH));
+	tg = find_target();
+	printf("[unit] target=%s\n", tg->name);
+	for (int i = 0; i < 2; i++)
+		if (tg->stage[i])
+			test_stage_x(call_target(tg->stage[i]), i);
+	test_mouse_x(call_target(tg->mouse));
+	for (int i = 0; i < 2; i++)
+		if (tg->sim[i])
+			test_sim_aspect(call_target(tg->sim[i]));
+	test_flash_viewport(call_target(tg->flash));
 	printf("[unit] checks=%d failures=%d\n", checks, failures);
 	return failures != 0;
 }
