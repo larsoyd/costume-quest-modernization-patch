@@ -12,6 +12,15 @@ static FILE *out;
 static long frames, dump_at = -1;
 static double last, t0;
 static int vp_logged;
+static float period;
+
+#define AT(base, off, type) (*(type *)((char *)(base) + (off)))
+#define SIM_ROOT 0x0918ac44
+#define SCENE_ROOT 0x091984e0
+#define CAMERA_ROOT 0x09186240
+#define CAMERA_TYPE 0x091883c0
+#define PLAYER_CAMERA_FN 0x0864fb50
+#define COMPONENT_FN 0x085e2f20
 
 static double now(void)
 {
@@ -28,6 +37,8 @@ static FILE *log_file(void)
 		setvbuf(out, NULL, _IOLBF, 0);
 		const char *d = getenv("CQ_PROBE_DUMP_FRAME");
 		dump_at = d ? atol(d) : -1;
+		const char *per = getenv("CQ_PROBE_PERIOD");
+		period = per ? atof(per) : 0;
 		t0 = now();
 	}
 	return out;
@@ -102,6 +113,37 @@ static void request(void)
 		dump(name);
 }
 
+static void *world(void)
+{
+	void *sim = *(void **)SIM_ROOT;
+	void **worlds = sim ? AT(sim, 0xc, void **) : NULL;
+	return worlds ? worlds[0] : NULL;
+}
+
+static void sim_state(void)
+{
+	void *w = world(), *sg = *(void **)SCENE_ROOT;
+	if (!w || !sg)
+		return;
+	if (period > 0 && AT(w, 0xa3c, float) != period) {
+		AT(w, 0xa3c, float) = period;
+		AT(w, 0xa40, float) = 1 / period;
+	}
+	float *pos = &AT(sg, 0x800, float);
+	fprintf(out, "[sim] n=%ld tick=%u time=%.4f period=%.5f x=%.3f y=%.3f z=%.3f\n", frames,
+		AT(w, 0xa28, unsigned), AT(w, 0xa2c, double), AT(w, 0xa3c, float), pos[0], pos[1], pos[2]);
+	void *cm = *(void **)CAMERA_ROOT, *ent = NULL, *cam = NULL;
+	if (cm && frames % 60 == 0)
+		ent = ((void *(*)(void *))PLAYER_CAMERA_FN)(cm);
+	if (ent)
+		cam = ((void *(*)(void *, void *))COMPONENT_FN)(ent, *(void **)CAMERA_TYPE);
+	if (cam) {
+		float *m = &AT(cam, 0xb0, float), *s = &AT(cam, 0x130, float);
+		fprintf(out, "[camera] n=%ld w=%d h=%d fov=%.4f m00=%.5f m11=%.5f sim_m00=%.5f sim_m11=%.5f\n", frames,
+			AT(cam, 0x78, int), AT(cam, 0x7c, int), AT(cam, 0x74, float), m[0], m[5], s[0], s[5]);
+	}
+}
+
 void SDL_GL_SwapWindow(SDL_Window *win)
 {
 	NEXT(SDL_GL_SwapWindow);
@@ -109,6 +151,7 @@ void SDL_GL_SwapWindow(SDL_Window *win)
 	if (frames == dump_at)
 		dump(getenv("CQ_PROBE_PPM"));
 	request();
+	sim_state();
 	real(win);
 	double t = now();
 	if (frames > 0)

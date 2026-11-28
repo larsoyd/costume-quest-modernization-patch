@@ -37,6 +37,20 @@ chmod +x "$root/$exe_rel"
 echo "${CQ_APPID:?CQ_APPID required}" > "$root/$exe_dir/steam_appid.txt"
 ln -s "$HOME/.steam" "$work/user/.steam"
 [ -n "$saves" ] && cp -r "$saves" "$work/user/.local/share/doublefine"
+for opt in "$work"/user/.local/share/doublefine/*/options.sav; do
+  [ -f "$opt" ] || continue
+  python3 -I - "$opt" "$w" "$h" <<'PY' || refuse "cannot set resolution in $opt"
+import re, struct, sys
+path, w, h = sys.argv[1], sys.argv[2], sys.argv[3]
+data = open(path, "rb").read()
+head, text = data[:12], data[12:].decode("latin-1")
+text = re.sub(r"Xres=\d+", "Xres=" + w, text)
+text = re.sub(r"Yres=\d+", "Yres=" + h, text)
+body = text.encode("latin-1")
+open(path, "wb").write(head[:8] + struct.pack("<I", len(body)) + body)
+PY
+  log "options=$opt res=${w}x$h"
+done
 
 cat > "$work/asound.conf" <<'A'
 pcm.!default { type null }
@@ -63,7 +77,7 @@ env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" \
   XDG_DATA_HOME="$work/user/.local/share" \
   PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent ALSA_CONFIG_PATH="$work/asound.conf" \
   SDL_AUDIODRIVER=dummy KDE_DEBUG=1 SteamAppId="$CQ_APPID" SteamGameId="$CQ_APPID" \
-  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" \
+  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" \
   setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$2" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
     $9 env LD_PRELOAD="$7" "./$8"' \
   _ "$root" "$secs" "$w" "$h" "$hz" "" "$probe" "$exe_rel" "${CQ_RUNTIME:-}" \
