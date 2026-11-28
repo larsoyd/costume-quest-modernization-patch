@@ -2,16 +2,6 @@
 
 <table align="center">
   <tr><td align="center">
-    <img src="docs/screenshot-3440x1440.jpg" alt="Costume Quest exploring at 3440x1440" width="560">
-    <br>
-    <b>Resolution: 3440x1440</b>
-  </td></tr>
-  <tr><td align="center">
-    <img src="docs/screenshot-3440x1440-battle.jpg" alt="Costume Quest battle at 3440x1440" width="560">
-    <br>
-    <b>Resolution: 3440x1440</b>
-  </td></tr>
-  <tr><td align="center">
     <img src="docs/screenshot-5120x1440.jpg" alt="Costume Quest exploring at 5120x1440" width="560">
     <br>
     <b>Resolution: 5120x1440</b>
