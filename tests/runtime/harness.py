@@ -2,6 +2,7 @@
 import argparse
 import math
 import os
+import re
 import socket
 import sys
 import time
@@ -41,8 +42,9 @@ def parse_kv(line):
 def read_ppm(path):
     with open(path, "rb") as f:
         data = f.read()
-    _, w, h, _, pixels = data.split(maxsplit=4)
-    return np.frombuffer(pixels, np.uint8).reshape(int(h), int(w), 3)
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+\d+\s", data)
+    w, h = int(m.group(1)), int(m.group(2))
+    return np.frombuffer(data, np.uint8, w * h * 3, m.end()).reshape(h, w, 3)
 
 
 class ProbeClient:
@@ -168,13 +170,15 @@ def enter_game_from_menu(cli, hz, out_dir):
         cli.tap_pad(BTN_A, hold=max(4, hz // 30), settle=max(15, hz // 3))
     cli.wait_until(in_world, timeout=25.0, step_frames=max(5, hz // 15), label="world load")
     # skip any opening cutscene and wait for fade-in
-    for _ in range(10):
+    for _ in range(25):
         st = cli.status()
         if st.get("cutscene", 0) == 0 and st.get("w0_time", 0.0) > 1.5:
             break
         if st.get("cutscene", 0) == 1:
             cli.cmd("skip_cutscenes")
-        cli.wait_frames(max(15, hz // 4))
+            cli.tap_pad(BTN_A, hold=max(3, hz // 30), settle=max(10, hz // 10))
+        else:
+            cli.wait_frames(max(15, hz // 4))
     cli.wait_until(lambda: cli.status().get("cutscene", 0) == 0, timeout=15.0, step_frames=max(6, hz // 15), label="cutscene end")
     cli.wait_frames(max(20, hz // 3))
 
@@ -263,6 +267,23 @@ def scenario_house2(cli, hz, out_dir):
     return 0
 
 
+def check_pad_map(cli, label):
+    st = cli.status()
+    live = sum(1 for i in range(int(st.get("pads", 0))) if st.get(f"pad{i}_on") == 1)
+    ok = live == 1
+    print(f"[assert] pad_devices_{label} result={'PASS' if ok else 'FAIL'} live={live} want=1")
+    for btn in (BTN_A, BTN_B, BTN_X, BTN_Y):
+        cli.cmd(f"pad_btn {btn} 1")
+        cli.wait_frames(2)
+        held = int(cli.status().get("vg_d", -1))
+        cli.cmd(f"pad_btn {btn} 0")
+        cli.wait_frames(10)
+        good = held == 1 << btn
+        ok = ok and good
+        print(f"[assert] pad_map_{label} result={'PASS' if good else 'FAIL'} btn={btn} held={held} want={1 << btn}")
+    return ok
+
+
 def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
     enter_game_from_menu(cli, hz, out_dir)
     w1, h1, _, _ = cli.dump(os.path.join(out_dir, "world.ppm"))
@@ -316,7 +337,24 @@ def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
         f"[assert] controller_hotplug result={'PASS' if ok_hotplug else 'FAIL'} "
         f"after_kb={s_kb.get('is_gamepad')} before_unplug={s_pad1.get('is_gamepad')} after_replug={s_pad2.get('is_gamepad')}"
     )
-    return 0 if (ok_dim and ok_pause and ok_hotplug) else 1
+    ok_map = check_pad_map(cli, "replug")
+    return 0 if (ok_dim and ok_pause and ok_hotplug and ok_map) else 1
+
+
+def scenario_pad_late(cli, hz, out_dir):
+    cli.wait_until(lambda: cli.status().get("frame", 0) > 20, timeout=20.0, label="boot frames")
+    before = int(cli.status().get("pads", 0))
+    cli.pad_attach(True)
+    cli.wait_frames(max(12, hz // 6))
+    enter_game_from_menu(cli, hz, out_dir)
+    print(f"[metric] pads_before_attach={before}")
+    ok = check_pad_map(cli, "late")
+    cli.pad_attach(False)
+    cli.wait_frames(max(12, hz // 6))
+    cli.pad_attach(True)
+    cli.wait_frames(max(12, hz // 6))
+    ok = check_pad_map(cli, "late_replug") and ok
+    return 0 if ok else 1
 
 
 def scenario_stairs(cli, hz, out_dir):
@@ -368,9 +406,82 @@ def scenario_stairs(cli, hz, out_dir):
     return 0 if ok_smooth else 1
 
 
+def scenario_battle_block(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
+    print(f"[harness] loaded mission={mission}")
+    ok_map = check_pad_map(cli, "boot")
+
+    ok_b, res_b = cli.lua("cq.dbgStartBattleDefault() return 'started'")
+    print(f"[harness] start_battle ok={ok_b} res={res_b}")
+    t_start = time.monotonic()
+    while time.monotonic() - t_start < 15.0:
+        a = cli.status()
+        if a.get("b_state", 0) > 0:
+            break
+        cli.wait_frames(max(6, hz // 15))
+
+    btn_map = {0: BTN_A, 1: BTN_B, 2: BTN_X, 3: BTN_Y}
+    last_sig = None
+    saw_block = False
+    block_ok = False
+    t_battle = time.monotonic()
+    step_f = max(1, hz // 60)
+    last_menu_tap = 0.0
+    while time.monotonic() - t_battle < 40.0:
+        st = cli.status()
+        bs = int(st.get("b_state", 0))
+        mg = int(st.get("b_mg", -1))
+        bt = float(st.get("b_timer", 0.0))
+        bd = float(st.get("b_dur", 0.0))
+        bok = int(st.get("b_ok", 0))
+        bfail = int(st.get("b_fail", 0))
+        sig = (bs, mg, bok, bfail)
+        if sig != last_sig:
+            print(f"[battle] f={st['frame']} state={bs} mg={mg} timer={bt:.3f} dur={bd:.3f} ok={bok} fail={bfail}")
+            last_sig = sig
+        if bs == 6 and mg in btn_map and not saw_block:
+            saw_block = True
+            btn = btn_map[mg]
+            print(f"[battle] BLOCK PROMPT mg={mg} btn={btn} timer={bt:.3f} dur={bd:.3f}")
+            cli.dump(os.path.join(out_dir, "block_prompt.ppm"))
+            cli.cmd(f"pad_btn {btn} 1")
+            for _ in range(max(6, hz // 20)):
+                cli.wait_frames(1)
+                s_mid = cli.status()
+                print(
+                    f"[battle]  hold f={s_mid['frame']} state={int(s_mid.get('b_state',0))} "
+                    f"mg={int(s_mid.get('b_mg',-1))} timer={float(s_mid.get('b_timer',0)):.3f} "
+                    f"dur={float(s_mid.get('b_dur',0)):.3f} ok={int(s_mid.get('b_ok',0))} fail={int(s_mid.get('b_fail',0))} "
+                    f"vg_p={s_mid.get('vg_p')} vg_d={s_mid.get('vg_d')}"
+                )
+                if int(s_mid.get("b_ok", 0)) == 1:
+                    block_ok = True
+                    break
+            cli.cmd(f"pad_btn {btn} 0")
+            for _ in range(10):
+                cli.wait_frames(step_f)
+                s_after = cli.status()
+                if int(s_after.get("b_ok", 0)) == 1:
+                    block_ok = True
+                    break
+            print(f"[battle] after_press state={int(s_after.get('b_state',0))} ok={int(s_after.get('b_ok',0))} fail={int(s_after.get('b_fail',0))}")
+            break
+        elif bs in (2, 3, 4, 5) and time.monotonic() - last_menu_tap > 0.6:
+            # basic attack sits on X in the attack menu, later menus confirm with A
+            cli.tap_pad(BTN_X if bs == 2 else BTN_A, hold=max(3, hz // 30), settle=max(4, hz // 20))
+            last_menu_tap = time.monotonic()
+        else:
+            cli.wait_frames(step_f)
+
+    print(f"[assert] battle_block_seen result={'PASS' if saw_block else 'FAIL'}")
+    print(f"[assert] battle_block_ok result={'PASS' if block_ok else 'FAIL'}")
+    return 0 if (ok_map and saw_block and block_ok) else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "house2", "pause_hotplug", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "pad_late", "pause_hotplug", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -382,6 +493,10 @@ def main():
     try:
         if args.scenario == "battle":
             rc = scenario_battle(cli, args.hz, args.out)
+        elif args.scenario == "battle_block":
+            rc = scenario_battle_block(cli, args.hz, args.out)
+        elif args.scenario == "pad_late":
+            rc = scenario_pad_late(cli, args.hz, args.out)
         elif args.scenario == "house2":
             rc = scenario_house2(cli, args.hz, args.out)
         elif args.scenario == "stairs":

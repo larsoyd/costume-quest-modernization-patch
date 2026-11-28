@@ -672,6 +672,7 @@ fwd_dot:
 	faddp	st(1), st
 	ret
 
+	.section .cave_b,"ax"
 # character state without its contact array, then the body position
 snap_save:
 	lea	esi, [ebx+0xc]
@@ -699,64 +700,74 @@ snap_load:
 	rep	movsd
 	ret
 
-# reopen a controller on hotplug even if the prior handle was null or disconnected
+	.section .cave_d,"ax"
+# add a hotplugged controller once and reopen detached ones on reconnect
 gamepad_event:
 	cmp	dword ptr [edx], 0x653
 	jne	5f
 	mov	eax, [ebx+0xc]
-	test	eax, eax
-	jz	1f
-	cmp	byte ptr [ebx+0x110], 0
-	jne	4f
-1:
 	mov	ecx, [edx+8]
 	cmp	dword ptr [ebx+0x118], -1
-	je	2f
-	cmp	ecx, [ebx+0x118]
-	jne	4f
-2:
-	push	esi
+	jne	1f
 	push	ecx
-	test	eax, eax
-	jz	3f
 	sub	esp, 12
+	mov	eax, ds:0x0917b4d8
 	mov	[esp], eax
-	call	0x08400cb0
-	add	esp, 12
-	mov	dword ptr [ebx+0xc], 0
-3:
-	mov	eax, [esp]
-	sub	esp, 12
+	mov	dword ptr [esp+4], 2
+	call	0x08955480
+	cmp	eax, 1
+	jg	6f
+	mov	eax, [esp+12]
 	mov	[esp], eax
 	call	0x08402120
-	add	esp, 12
+	test	eax, eax
+	jz	6f
+	mov	eax, ds:0x0917b4d8
+	mov	[esp], eax
+	mov	dword ptr [esp+4], 0xa
+	mov	eax, [esp+12]
+	mov	[esp+8], eax
+	call	0x089550a0
+6:
+	add	esp, 16
+	jmp	0x089608c0
+1:
+	cmp	byte ptr [ebx+0x110], 0
+	jne	4f
+	cmp	ecx, [ebx+0x118]
+	jne	4f
+	push	esi
+	push	ecx
+	sub	esp, 8
+	test	eax, eax
+	jz	3f
+	mov	[esp], eax
+	call	0x08400cb0
+	mov	dword ptr [ebx+0xc], 0
+3:
+	mov	eax, [esp+8]
+	mov	[esp], eax
+	call	0x08402120
 	test	eax, eax
 	jz	7f
-	mov	eax, [esp]
-	sub	esp, 12
+	mov	eax, [esp+8]
 	mov	[esp], eax
 	call	0x084016b0
-	add	esp, 12
 	test	eax, eax
 	jz	7f
 	mov	esi, eax
 	mov	[ebx+0xc], esi
 	mov	dword ptr [ebx+0x114], 2
-	mov	eax, [esp]
-	mov	[ebx+0x118], eax
-	sub	esp, 12
 	mov	[esp], esi
 	call	0x08400f80
-	add	esp, 12
 	test	eax, eax
 	jz	7f
-	sub	esp, 12
 	mov	[esp], eax
 	call	0x084011b0
-	add	esp, 12
 	mov	[ebx+0x11c], eax
 	mov	byte ptr [ebx+0x110], 1
 7:
+	add	esp, 8
 	pop	ecx
 	pop	esi
 4:

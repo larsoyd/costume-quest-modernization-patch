@@ -192,9 +192,16 @@ static FILE *log_file(void)
 		const char *per = getenv("CQ_PROBE_PERIOD");
 		period = per ? atof(per) : 0;
 		const char *vp = getenv("CQ_PROBE_VPAD");
+		// 1 boots with the virtual pad plugged in, 2 boots without it
 		if (vp && atoi(vp) > 0) {
 			vpad_enabled = 1;
-			vpad_attached = 1;
+			vpad_attached = atoi(vp) == 1;
+			// sdl announces controllers present at startup with an added event
+			if (vpad_attached) {
+				uint8_t ev[56] = {0};
+				AT(ev, 0, uint32_t) = 0x653;
+				ev_push(ev);
+			}
 		}
 		t0 = now();
 		pick_game();
@@ -752,6 +759,20 @@ static void rpc_status(char *buf, size_t sz)
 		void *cm = *(void **)0x091863c0;
 		if (cm)
 			cutscene = ((uint8_t (*)(void *))0x08662730)(cm) ? 1 : 0;
+		off += snprintf(buf + off, sz - off, " b_state=%d b_mg=%d b_timer=%.3f b_dur=%.3f b_ok=%u b_fail=%u",
+			*(int *)0x091a51e0, *(int *)0x091792c0, *(float *)0x091a51d0, *(float *)0x091a51c0,
+			*(uint8_t *)0x091a51a0, *(uint8_t *)0x091a5190);
+		uint8_t *vg = (uint8_t *)0x09193b8c;
+		unsigned vp = (vg[0xa2] ? 1u : 0) | (vg[0xa3] ? 2u : 0) | (vg[0xa4] ? 4u : 0) | (vg[0xa5] ? 8u : 0);
+		unsigned vd = (vg[0xf8] ? 1u : 0) | (vg[0xf9] ? 2u : 0) | (vg[0xfa] ? 4u : 0) | (vg[0xfb] ? 8u : 0);
+		off += snprintf(buf + off, sz - off, " vg_p=%u vg_d=%u", vp, vd);
+		void *pim = *(void **)0x0917b4d8;
+		int pads = pim ? ((int (*)(void *, int))0x08955480)(pim, 2) : 0;
+		off += snprintf(buf + off, sz - off, " pads=%d", pads);
+		for (int i = 0; i < pads && i < 4; i++) {
+			void *d = ((void *(*)(void *, int, int))0x08955300)(pim, 2, i);
+			off += snprintf(buf + off, sz - off, " pad%d_idx=%d pad%d_on=%u", i, AT(d, 0x118, int), i, AT(d, 0x110, uint8_t));
+		}
 	}
 	off += snprintf(buf + off, sz - off, " paused=%d cutscene=%d vpad=%d\n", paused, cutscene, vpad_attached);
 }
@@ -1075,8 +1096,10 @@ int SDL_PollEvent(void *event)
 	if (++calls % 50 == 0)
 		run_script();
 	int got = ev_pop(event);
+	// the virtual pad replaces host controllers, so their events never reach the game
 	if (!got)
-		got = real(event);
+		while ((got = real(event)) && vpad_enabled && event && (AT(event, 0, unsigned) & 0xff00) == 0x600)
+			;
 	if (got && event)
 		log_input(event);
 	if (got && G && event && AT(event, 0, unsigned) == 0x300 && !AT(event, 13, unsigned char)) {
