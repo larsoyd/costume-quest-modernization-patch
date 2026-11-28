@@ -61,7 +61,32 @@ If the installer refuses your copy, verify the game files in Steam and try again
 
 ## Install
 
-Download `CostumeQuest-WidescreenFix-linux.tar.gz` from the [releases page](https://github.com/larsoyd/costume-quest-widescreen-fix/releases), extract it and run the tool from a terminal. The game must not be running.
+The installers are on the [releases page](https://github.com/larsoyd/costume-quest-widescreen-fix/releases). The game must not be running.
+
+### Installer
+
+Download `CostumeQuest-WidescreenFix-1.0.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
+
+```sh
+chmod +x CostumeQuest-WidescreenFix-1.0.0.run
+./CostumeQuest-WidescreenFix-1.0.0.run
+```
+
+It asks for two things:
+
+- The game folder. It fills this in when the game is in the default Steam library, otherwise use Browse.
+- The resolution and refresh rate. They are filled in from your main screen. Leave the size empty to keep the game's own settings. The game has to have been started once so it has saved its settings.
+
+It puts a small tool and an uninstaller in `~/.local/share/costume-quest-widescreen-fix`, then:
+
+1. Checks the checksum of `Cq.bin.x86`. It stops if the file is a version it doesn't know.
+2. Copies the original to `Cq.bin.x86.cqwide-original` and checks the copy.
+3. Builds the patched file next to the game, checks its checksum and moves it into place.
+4. Writes the resolution and refresh rate to the game's settings and keeps the previous ones.
+
+### Command line
+
+`CostumeQuest-WidescreenFix-linux.tar.gz` has the same tool for a terminal:
 
 ```sh
 tar xf CostumeQuest-WidescreenFix-linux.tar.gz
@@ -70,14 +95,6 @@ cd CostumeQuest-WidescreenFix
 ```
 
 It finds the game in your Steam libraries, including extra library folders and Flatpak Steam. Add `--game-dir` with the game folder if it finds more than one copy or none.
-
-What it does:
-
-1. Checks the checksum of `Cq.bin.x86`. It stops if the file is a version it doesn't know.
-2. Copies the original to `Cq.bin.x86.cqwide-original` and checks the copy.
-3. Builds the patched file next to the game, checks its checksum and moves it into place.
-
-Then pick your resolution in the game's options, or use the config command below.
 
 ## Resolution and refresh rate
 
@@ -93,11 +110,9 @@ Use a refresh rate your screen offers at that resolution, as the game lists it. 
 
 ## Uninstall
 
-```sh
-./cq-widescreen uninstall
-```
+Run `~/.local/share/costume-quest-widescreen-fix/uninstall-widescreen-fix` and choose to remove everything. With the command line tool, run `./cq-widescreen uninstall`, and `./cq-widescreen config --restore` if you changed the settings with it.
 
-It puts the original executable back and removes the backup. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
+Either way the original executable and your previous settings come back. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
 
 ## Without the tool
 
