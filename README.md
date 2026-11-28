@@ -12,7 +12,7 @@
   <a href="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-This is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Windows and Linux** that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. - It also fixes controllers not working in the Linux version and removes the hard limit on the game framerate in both versions.
+This is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Windows and Linux** that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. - It also fixes controllers not working in the Linux version and removes the hard limit on the game's 30Hz framerate in both versions.
 
 The game's 3D view already widens on wide screens, but everything on top of it breaks. Menus and the HUD are scaled up and cut off at the top and bottom, the mouse misses what it points at, speech bubbles and battle menus drift away from the characters, and the battle card shows the world around its edges. With the fix the interface is drawn in a centred 16:9 frame exactly as on a 16:9 screen, the mouse, bubbles and battle menus line up with what you see, and the world still fills the whole width.
 
