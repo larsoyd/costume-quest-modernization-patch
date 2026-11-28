@@ -1,4 +1,4 @@
-# <p align="center">Costume Quest - Widescreen Fix</p>
+# <p align="center">Costume Quest - Ultrawide Fix</p>
 
 <table align="center">
   <tr><td align="center">
