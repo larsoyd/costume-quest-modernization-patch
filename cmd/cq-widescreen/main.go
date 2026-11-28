@@ -10,13 +10,16 @@ import (
 	"github.com/larsoyd/costume-quest-widescreen-fix/engine"
 )
 
-const usage = "usage: cq-widescreen locate|status|install|uninstall [--game-dir DIR]"
+const usage = "usage: cq-widescreen locate|status|install|uninstall [--game-dir DIR] | config [--resolution WxH] [--refresh HZ] [--vsync on|off] [--windowed on|off] [--restore] [--options FILE]"
 
 func run(args []string, home string) (string, error) {
 	if len(args) < 1 {
 		return "", fmt.Errorf("refused: %s", usage)
 	}
 	cmd := args[0]
+	if cmd == "config" {
+		return config(args[1:], home)
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dir := fs.String("game-dir", "", "game folder that holds the game executable")
@@ -50,6 +53,63 @@ func run(args []string, home string) (string, error) {
 		out = append(out, fmt.Sprintf("[cq-widescreen] game=%q %s", game, msg))
 	}
 	return strings.Join(out, "\n"), nil
+}
+
+func onOff(s string, dst *bool) error {
+	switch s {
+	case "":
+	case "on":
+		*dst = true
+	case "off":
+		*dst = false
+	default:
+		return fmt.Errorf("refused: %q is not on or off", s)
+	}
+	return nil
+}
+
+func config(args []string, home string) (string, error) {
+	fs := flag.NewFlagSet("config", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("options", engine.OptionsPath(home), "the game's options.sav")
+	res := fs.String("resolution", "", "screen size such as 3440x1440")
+	refresh := fs.Int("refresh", 0, "refresh rate in Hz as the game lists it")
+	vsync := fs.String("vsync", "", "on or off")
+	windowed := fs.String("windowed", "", "on or off")
+	restore := fs.Bool("restore", false, "put back the settings from before the first change")
+	if err := fs.Parse(args); err != nil {
+		return "", fmt.Errorf("refused: %v, %s", err, usage)
+	}
+	if *restore {
+		if err := engine.RestoreDisplay(*path); err != nil {
+			return "", err
+		}
+	}
+	d, err := engine.ReadDisplay(*path)
+	if err != nil {
+		return "", err
+	}
+	changed := *res != "" || *refresh != 0 || *vsync != "" || *windowed != ""
+	if *res != "" {
+		if d.Width, d.Height, err = engine.ParseResolution(*res); err != nil {
+			return "", err
+		}
+	}
+	if *refresh != 0 {
+		d.Refresh = *refresh
+	}
+	if err := onOff(*vsync, &d.VSync); err != nil {
+		return "", err
+	}
+	if err := onOff(*windowed, &d.Windowed); err != nil {
+		return "", err
+	}
+	if changed {
+		if err := engine.WriteDisplay(*path, d); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("[cq-widescreen] options=%q resolution=%dx%d refresh=%d vsync=%t windowed=%t", *path, d.Width, d.Height, d.Refresh, d.VSync, d.Windowed), nil
 }
 
 func main() {
