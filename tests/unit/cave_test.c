@@ -665,6 +665,25 @@ static void test_cq1_high_fps(void)
 	       "calls=%d x=%.4f", stair_calls, *(float *)(ch + 0x40));
 }
 
+static void test_min_step(void)
+{
+	if (strcmp(tg->name, "cq1-81338-linux") != 0)
+		return;
+	static const uint32_t sites[2] = {0x08a0375b, 0x08a03927};
+	static const int rates[2] = {30, 180};
+	float *dt = (float *)0x09175f6c;
+	for (int s = 0; s < 2; s++)
+		for (int r = 0; r < 2; r++) {
+			uint32_t fn = call_target(sites[s]);
+			float got, want = 6.25e-6f * (30.0f / rates[r]) * (30.0f / rates[r]);
+			*dt = 1.0f / rates[r];
+			__asm__ volatile("call *%1\n\tfstps %0" : "=m"(got) : "r"(fn) : "memory", "cc");
+			char name[64];
+			snprintf(name, sizeof name, "min_step_%d_%dhz", s, rates[r]);
+			expect(name, fabsf(got - want) < want * 1e-3f, "got=%.4g want=%.4g", got, want);
+		}
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2) {
@@ -684,6 +703,7 @@ int main(int argc, char **argv)
 	test_flash_viewport(call_target(tg->flash));
 	test_battle_bars(call_target(tg->flash));
 	test_cq1_high_fps();
+	test_min_step();
 	printf("[unit] checks=%d failures=%d\n", checks, failures);
 	return failures != 0;
 }

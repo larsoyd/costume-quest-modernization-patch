@@ -98,6 +98,14 @@
 	jmp	loop_event
 	.fill	10, 1, 0x90
 
+	.section .step_min_a,"ax"
+	call	min_step_sq
+	nop
+
+	.section .step_min_b,"ax"
+	call	min_step_sq
+	nop
+
 # library search path becomes runpath so the runtime's own sdl2 is preferred
 	.section .library_path,"a"
 	.long	0x1d
@@ -479,6 +487,16 @@ rate_check:
 	pop	ecx
 	fld	dword ptr [esp+0xc]
 	ret
+
+# steps under 2.5 mm per 30 Hz tick are dropped, keep that speed at any rate
+min_step_sq:
+	fld	dword ptr ds:0x09175f6c
+	fmul	st, st(0)
+	fmul	dword ptr ds:min_step_k
+	ret
+
+min_step_k:
+	.float	0.005625
 
 # scale tick-count thresholds by cur_rate / 30 so wall-clock timeouts hold
 scale_ecx:

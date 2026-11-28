@@ -20,6 +20,8 @@ fall_tick2_b	0x08714ef8	8b531483c20183fa02895314
 loco_ticks	0x08b4cb28	d9052485ed08
 gamepad_event	0x0896089c	8b4b0c85c9741d
 loop_event	0x0848f880	81ea0004000083fa030f8791feffff
+step_min_a	0x08a0375b	d905b0b1f108
+step_min_b	0x08a03927	d905b0b1f108
 library_path	0x09174d90	0f000000	data
 cave	0x08983b40	free:143
 cave_b	0x087e4ea0	free:627

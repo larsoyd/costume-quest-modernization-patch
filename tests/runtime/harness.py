@@ -479,9 +479,32 @@ def scenario_battle_block(cli, hz, out_dir):
     return 0 if (ok_map and saw_block and block_ok) else 1
 
 
+def scenario_npc_route(cli, hz, out_dir):
+    # seed saves must be the roam town save with the princess group at the park
+    enter_game_from_menu(cli, hz, out_dir)
+    cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 148.7, 3.2, 60.5) return 'ok'")
+    sx, sz = 145.6, 72.3
+    ok, picked = cli.lua(
+        f"local t=game.GetEntitiesInRadius({sx},3.2,{sz},3) local best,bd for i,e in ipairs(t) do "
+        f"local x,y,z=game.GetAbsPosition(e) if x and x~=0 then local d=(x-{sx})^2+(z-{sz})^2 "
+        f"if not bd or d<bd then best,bd=e,d end end end _G.npc=best return tostring(best)")
+    print(f"[harness] npc={picked}")
+    walked, last = 0.0, None
+    for _ in range(60):
+        ok, res = cli.lua("local x,y,z=game.GetAbsPosition(_G.npc) return string.format('%.3f %.3f',x,z)")
+        x, z = map(float, res.split())
+        if last:
+            walked += math.hypot(x - last[0], z - last[1])
+        last = (x, z)
+        cli.wait_frames(max(1, hz // 2))
+    ok_walk = walked >= 25.0
+    print(f"[assert] npc_route result={'PASS' if ok_walk else 'FAIL'} walked={walked:.2f} want>=25 end={last[0]:.2f},{last[1]:.2f}")
+    return 0 if ok_walk else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "pad_late", "pause_hotplug", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "npc_route", "pad_late", "pause_hotplug", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -495,6 +518,8 @@ def main():
             rc = scenario_battle(cli, args.hz, args.out)
         elif args.scenario == "battle_block":
             rc = scenario_battle_block(cli, args.hz, args.out)
+        elif args.scenario == "npc_route":
+            rc = scenario_npc_route(cli, args.hz, args.out)
         elif args.scenario == "pad_late":
             rc = scenario_pad_late(cli, args.hz, args.out)
         elif args.scenario == "house2":
