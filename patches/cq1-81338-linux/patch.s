@@ -773,7 +773,7 @@ min_ratio:
 min_walk_sq:
 	.float	1e-10
 min_climb_y:
-	.float	0.002
+	.float	0.025
 pause_dim:
 	.long	0, 0, 0, 0x3f0ccccd
 

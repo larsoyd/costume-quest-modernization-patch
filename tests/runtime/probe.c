@@ -688,7 +688,7 @@ static void push_pad_btn(int btn, int down)
 	uint8_t ev[56] = {0};
 	if (btn >= 0 && btn < 16)
 		vpad_btn[btn] = down ? 1 : 0;
-	AT(ev, 0, uint32_t) = down ? 0x650 : 0x651;
+	AT(ev, 0, uint32_t) = down ? 0x651 : 0x652;
 	AT(ev, 4, uint32_t) = sdl_ticks();
 	AT(ev, 8, int32_t) = vpad_inst_id;
 	AT(ev, 12, uint8_t) = (uint8_t)btn;
@@ -705,7 +705,7 @@ static void push_pad_axis(int axis, int val)
 		val = 32767;
 	if (axis >= 0 && axis < 6)
 		vpad_axis[axis] = (int16_t)val;
-	AT(ev, 0, uint32_t) = 0x652;
+	AT(ev, 0, uint32_t) = 0x650;
 	AT(ev, 4, uint32_t) = sdl_ticks();
 	AT(ev, 8, int32_t) = vpad_inst_id;
 	AT(ev, 12, uint8_t) = (uint8_t)axis;
@@ -911,9 +911,9 @@ static void log_input(void *e)
 	double t = w ? AT(w, 0xa2c, double) : -1;
 	if ((type == 0x300 || type == 0x301) && !AT(e, 13, unsigned char))
 		fprintf(log_file(), "[input] frame=%ld time=%.3f key=%d down=%d\n", frames, t, AT(e, 16, int), type == 0x300);
-	else if (type == 0x650 || type == 0x651 || type == 0x603 || type == 0x604)
+	else if (type == 0x651 || type == 0x652 || type == 0x603 || type == 0x604)
 		fprintf(log_file(), "[input] frame=%ld time=%.3f pad=%d button=%d down=%d\n", frames, t, AT(e, 8, int),
-			AT(e, 12, unsigned char), type == 0x650 || type == 0x603);
+			AT(e, 12, unsigned char), type == 0x651 || type == 0x603);
 	else if (type == 0x653 || type == 0x654 || type == 0x605 || type == 0x606)
 		fprintf(log_file(), "[input] frame=%ld time=%.3f pad=%d %s\n", frames, t, AT(e, 8, int),
 			type == 0x653 || type == 0x605 ? "added" : "removed");
