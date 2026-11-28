@@ -12,6 +12,10 @@ probe=${CQ_PROBE_SO:-}
 [ -f "$binary" ] || refuse "binary missing path=$binary"
 [ -f "$probe" ] || refuse "CQ_PROBE_SO not built path=$probe"
 command -v gamescope > /dev/null || refuse "gamescope not installed"
+cloud=${CQ_CLOUD_DIR:-}
+[ -d "$cloud" ] || refuse "CQ_CLOUD_DIR must name the game's cloud save folder path=$cloud"
+cloud_sum() { (cd "$cloud" && find . -type f -print0 | sort -z | xargs -0r sha256sum | sha256sum | cut -c1-16); }
+cloud_before=$(cloud_sum)
 
 ulimit -c 0
 [ "$(ulimit -c)" = 0 ] || refuse "core limit is not 0"
@@ -20,7 +24,8 @@ export KDE_DEBUG=1
 mkdir -p "$out"
 work=$(mktemp -d "/tmp/claude-$UID/cqrun.XXXXXX")
 root="$work/game"
-mkdir -p "$root" "$work/user/.local/share" "$work/rt" "$work/cfg" "$work/cache"
+mkdir -p "$root" "$work/user/.local/share" "$work/rt" "$work/cfg" "$work/cache" "$work/saves"
+cp -p "$cloud"/. "$work/saves" -r
 chmod 700 "$work/rt"
 for e in "$game"/*; do
   [ "$e" = "$game/$exe_rel" ] && continue
@@ -77,7 +82,7 @@ env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" \
   XDG_DATA_HOME="$work/user/.local/share" \
   PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent ALSA_CONFIG_PATH="$work/asound.conf" \
   SDL_AUDIODRIVER=dummy KDE_DEBUG=1 SteamAppId="$CQ_APPID" SteamGameId="$CQ_APPID" \
-  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" \
+  CQ_PROBE_LOG="$out/probe.log" CQ_PROBE_PPM="$out/frame.ppm" CQ_PROBE_REQ="$out/dump.req" CQ_PROBE_DUMP_FRAME="${CQ_DUMP_FRAME:--1}" CQ_PROBE_PERIOD="${CQ_PERIOD:-}" CQ_PROBE_LUA="$out/lua.req" CQ_PROBE_SAVES="$work/saves" \
   setsid bash -c 'ulimit -c 0; cd "$1"; exec timeout -k 5 "$2" gamescope --backend headless -W "$3" -H "$4" -w "$3" -h "$4" -r "$5" -- \
     $9 env LD_PRELOAD="$7" "./$8"' \
   _ "$root" "$secs" "$w" "$h" "$hz" "" "$probe" "$exe_rel" "${CQ_RUNTIME:-}" \
@@ -104,4 +109,11 @@ crashes=$(coredumpctl list --since "$start" --no-legend 2>/dev/null | grep -cE '
 log "crashes=$crashes"
 frames=$(grep -c '^\[frame\]' "$out/probe.log" 2>/dev/null)
 log "frames=${frames:-0}"
+cloud_after=$(cloud_sum)
+if [ "$cloud_after" != "$cloud_before" ]; then
+  log "FAIL cloud saves changed before=$cloud_before after=$cloud_after"
+  exit 3
+fi
+grep -c '^\[save\] storage=private' "$out/probe.log" > /dev/null || { log "FAIL probe did not take over save storage"; exit 3; }
+log "cloud=unchanged sum=$cloud_after"
 exit "$rc"
