@@ -54,11 +54,20 @@ class ProbeClient:
         self.buf = b""
         deadline = time.monotonic() + connect_timeout
         while time.monotonic() < deadline:
-            if os.path.exists(sock_path):
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            port_file = sock_path[4:] if sock_path.startswith("tcp:") else None
+            if os.path.exists(port_file or sock_path):
+                if port_file:
+                    with open(port_file) as f:
+                        port = f.read().strip()
+                    if not port.isdigit():
+                        time.sleep(0.05)
+                        continue
+                    s, target = socket.socket(socket.AF_INET, socket.SOCK_STREAM), ("127.0.0.1", int(port))
+                else:
+                    s, target = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM), sock_path
                 s.settimeout(15.0)
                 try:
-                    s.connect(sock_path)
+                    s.connect(target)
                     self.sock = s
                     break
                 except OSError:
