@@ -541,8 +541,8 @@ def scenario_squirrel(cli, hz, out_dir):
     return 0 if ok_jump and ok_drift else 1
 
 
-def scenario_menu_bars(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_menu_bars(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     cli.wait_frames(hz)
 
     def grab(name):
@@ -586,9 +586,9 @@ def scenario_menu_bars(cli, hz, out_dir):
     return 0 if ok else 1
 
 
-def scenario_costume_chooser(cli, hz, out_dir):
+def scenario_costume_chooser(cli, hz, out_dir, enter=enter_game_from_menu):
     # seed saves must have more than one costume
-    enter_game_from_menu(cli, hz, out_dir)
+    enter(cli, hz, out_dir)
     cli.wait_frames(hz)
     world_path, open_path = os.path.join(out_dir, "chooser_world.ppm"), os.path.join(out_dir, "chooser.ppm")
     w, h, _, _ = cli.dump(world_path)
@@ -607,8 +607,8 @@ def scenario_costume_chooser(cli, hz, out_dir):
     return 0 if ok else 1
 
 
-def scenario_quit_to_menu(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_quit_to_menu(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     cli.wait_frames(hz)
     ok_lua, res = cli.lua("app.DoQuitToMenu() return 'ok'")
     cli.wait_until(lambda: cli.status().get("in_world", 1) == 0, timeout=20.0, step_frames=max(6, hz // 15), label="main menu")

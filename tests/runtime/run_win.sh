@@ -83,7 +83,7 @@ env -i PATH=/usr/bin:/bin HOME="$work/user" USER="$USER" XDG_RUNTIME_DIR="$work/
   WINEDLLOVERRIDES="steam_api=n;lsteamclient=d;winepulse.drv=d;winebus.sys=d" \
   CQ_PROBE_LOG="Z:${out//\//\\}\\probe.log" CQ_PROBE_SAVES="Z:${work//\//\\}\\saves" \
   CQ_PROBE_PORT_FILE="Z:${out//\//\\}\\rpc.port" CQ_PROBE_VPAD="${CQ_VPAD:-0}" CQ_BARE="${CQ_BARE:-0}" \
-  CQ_DRIVER="${CQ_DRIVER:-}" \
+  CQ_DRIVER="${CQ_DRIVER:-}" CQ_SCENARIO="${CQ_SCENARIO:-}" \
   setsid unshare --user --map-root-user --mount --net bash "$here/win_ns.sh" setup "$(id -u)" "${#hidden[@]}" "${hidden[@]}" \
   "$root" "$secs" "$w" "$h" "$hz" "$CQ_SLR" "$CQ_PROTON" "$out" \
   > "$out/stdout.log" 2>&1 &

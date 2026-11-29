@@ -334,19 +334,93 @@ static void __attribute__((stdcall)) dev_clear(void *dev, uint32_t count, uint32
 	ncalls++, d3d_calls[2]++;
 }
 
-static void *dev_vtable[0x60];
+static uint32_t d3d_rs[256], d3d_tss[2][32], d3d_fvf, d3d_draw[4], d3d_verts[60];
+static int d3d_blocks, d3d_applied, d3d_released, d3d_live, d3d_texture_set, d3d_shaders_off;
+
+static uint32_t __attribute__((stdcall)) block_apply(void *b) { (void)b; d3d_applied += d3d_live; return 0; }
+static uint32_t __attribute__((stdcall)) block_release(void *b) { (void)b; d3d_released++, d3d_live = 0; return 0; }
+static void *block_vtable[8] = {0, 0, (void *)block_release, 0, 0, (void *)block_apply};
+static void *state_block[1] = {block_vtable};
+
+static uint32_t __attribute__((stdcall)) dev_block(void *dev, uint32_t type, void **out)
+{
+	(void)dev;
+	ncalls++, d3d_blocks++, d3d_live = type == 1;
+	*out = state_block;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_state_any(void *dev, uint32_t state, uint32_t value)
+{
+	dev_state(dev, state, value);
+	if (state < 256)
+		d3d_rs[state] = value;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_tss(void *dev, uint32_t stage, uint32_t type, uint32_t value)
+{
+	(void)dev;
+	ncalls++;
+	if (stage < 2 && type < 32)
+		d3d_tss[stage][type] = value;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_texture(void *dev, uint32_t stage, void *tex)
+{
+	(void)dev;
+	ncalls++, d3d_texture_set += stage == 0 && !tex;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_shader(void *dev, void *shader)
+{
+	(void)dev;
+	ncalls++, d3d_shaders_off += !shader;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_fvf(void *dev, uint32_t fvf)
+{
+	(void)dev;
+	ncalls++, d3d_fvf = fvf;
+	return 0;
+}
+
+static uint32_t __attribute__((stdcall)) dev_draw_up(void *dev, uint32_t type, uint32_t count, uint32_t *verts, uint32_t stride)
+{
+	(void)dev;
+	ncalls++;
+	d3d_draw[0] = type, d3d_draw[1] = count, d3d_draw[2] = stride, d3d_draw[3] = d3d_live;
+	memcpy(d3d_verts, verts, sizeof d3d_verts);
+	memset(verts, 0xee, sizeof d3d_verts);
+	return 0;
+}
+
+static void *dev_vtable[0x80];
 static void *device[1] = {dev_vtable};
 static uint32_t gfx_holder[0x40];
+
+static void win_in_game_session(void);
 
 static void stub_render_calls(void)
 {
 	if (tg->pe) {
 		dev_vtable[0xbc / 4] = (void *)dev_viewport;
-		dev_vtable[0xe4 / 4] = (void *)dev_state;
+		dev_vtable[0xe4 / 4] = (void *)dev_state_any;
 		dev_vtable[0xac / 4] = (void *)dev_clear;
+		dev_vtable[0xec / 4] = (void *)dev_block;
+		dev_vtable[0x104 / 4] = (void *)dev_texture;
+		dev_vtable[0x10c / 4] = (void *)dev_tss;
+		dev_vtable[0x14c / 4] = (void *)dev_draw_up;
+		dev_vtable[0x164 / 4] = (void *)dev_fvf;
+		dev_vtable[0x170 / 4] = (void *)dev_shader;
+		dev_vtable[0x1ac / 4] = (void *)dev_shader;
 		gfx_holder[0xa4 / 4] = (uint32_t)device;
 		gfx[8 / 4] = (uint32_t)gfx_holder;
 		redirect(tg->cutscene_fn, stub_cutscene_global);
+		win_in_game_session();
 		return;
 	}
 	redirect(tg->set_viewport, stub_viewport);
@@ -534,6 +608,20 @@ static void in_game_session(void)
 	redirect(0x086041d0, stub_session);
 	redirect(0x085e8920, stub_hud);
 	redirect(0x088ff7b0, stub_blit);
+}
+
+#define WIN_SESSIONS 0x00a8fc98u
+#define WIN_ACTIVE_SESSION 0x0054f650u
+#define WIN_LOCAL_HUD 0x005802a0u
+
+static void win_in_game_session(void)
+{
+	static uint8_t mgr[0x40];
+	memset(menu_gui, 0, sizeof menu_gui);
+	*(uint32_t *)(WIN_SESSIONS + delta) = (uint32_t)mgr;
+	*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
+	redirect(WIN_ACTIVE_SESSION + delta, stub_session);
+	redirect(WIN_LOCAL_HUD + delta, stub_hud);
 }
 
 static void test_battle_bars_d3d(uint32_t fn)
@@ -845,8 +933,109 @@ static void test_warmup_clamp(void)
 	signal(SIGTRAP, SIG_DFL);
 }
 
+static int bar_vertex_ok(const uint32_t *v, float x, float y, uint32_t colour)
+{
+	float f[4];
+	memcpy(f, v, sizeof f);
+	return f[0] == x && f[1] == y && f[2] == 0 && f[3] == 1 && v[4] == colour;
+}
+
+static int bars_quads_ok(uint32_t colour)
+{
+	static const float xs[2][2] = {{-0.5f, 439.5f}, {2999.5f, 3439.5f}};
+	static const int corners[6] = {0, 1, 2, 1, 3, 2};
+	int ok = d3d_blocks == 1 && d3d_draw[0] == 4 && d3d_draw[1] == 4 && d3d_draw[2] == 20 && d3d_draw[3] == 1 &&
+		 d3d_applied == 1 && d3d_released == 1 && d3d_fvf == 0x44 && d3d_texture_set == 1 && d3d_shaders_off == 2;
+	ok = ok && d3d_vp[0] == 0 && d3d_vp[1] == 0 && d3d_vp[2] == 3440 && d3d_vp[3] == 1440 && d3d_vp[5] == 0x3f800000;
+	ok = ok && d3d_rs[27] == 1 && d3d_rs[19] == 5 && d3d_rs[20] == 6 && d3d_rs[171] == 1 && d3d_rs[174] == 0 &&
+	     d3d_rs[7] == 0 && d3d_rs[15] == 0 && d3d_rs[52] == 0 && d3d_rs[168] == 0xf && d3d_rs[22] == 1;
+	ok = ok && d3d_tss[0][1] == 2 && d3d_tss[0][2] == 0 && d3d_tss[0][4] == 2 && d3d_tss[0][5] == 0 &&
+	     d3d_tss[1][1] == 1 && d3d_tss[1][4] == 1;
+	for (int b = 0; ok && b < 2; b++)
+		for (int i = 0; ok && i < 6; i++)
+			ok = bar_vertex_ok(d3d_verts + (b * 6 + i) * 5, xs[b][corners[i] & 1], corners[i] & 2 ? 1439.5f : -0.5f, colour);
+	return ok;
+}
+
+static void reset_d3d_log(void)
+{
+	memset(d3d_rs, 0xcc, sizeof d3d_rs);
+	memset(d3d_tss, 0xcc, sizeof d3d_tss);
+	memset(d3d_vp, 0, sizeof d3d_vp);
+	memset(d3d_draw, 0, sizeof d3d_draw);
+	d3d_fvf = d3d_blocks = d3d_applied = d3d_released = d3d_live = d3d_texture_set = d3d_shaders_off = 0;
+}
+
+static int menu_drawn(uint32_t fn)
+{
+	reset_d3d_log();
+	return bars_drawn(fn, 3440, 1440);
+}
+
+static void test_menu_bars_d3d(uint32_t fn)
+{
+	static const char *names[6] = {"stamp_shop", "notebook", "pause", "cutscene_pause", "char_select", "sell_screen"};
+	static const uint32_t want[6] = {0xb9000000, 0xb9000000, 0, 0, 0xff000000, 0xff666666};
+	win_in_game_session();
+	*(uint8_t *)tg->battle = 0;
+	for (int k = 0; k < 6; k++) {
+		memset(menu_gui, 0, sizeof menu_gui);
+		owner_slot = (uint32_t *)(menu_gui + 0x14c + 4 * k);
+		int n = menu_drawn(fn);
+		int ok = want[k] ? bars_quads_ok(want[k]) : n == 0;
+		char name[64];
+		snprintf(name, sizeof name, "menu_bars_%s", names[k]);
+		expect(name, ok, "calls=%d blocks=%d draw=%u,%u,%u fvf=0x%x colour=0x%08x", n, d3d_blocks, d3d_draw[0],
+		       d3d_draw[1], d3d_draw[2], d3d_fvf, d3d_verts[4]);
+	}
+	memset(menu_gui, 0, sizeof menu_gui);
+	owner_slot = (uint32_t *)(menu_gui + 0x14c + 16);
+	int n = bars_drawn(fn, 2560, 1440);
+	expect("menu_bars_none_at_16x9", n == 0, "calls=%d", n);
+	memset(menu_gui, 0, sizeof menu_gui);
+	hud[0xdc] = 1;
+	owner_slot = (uint32_t *)(hud + 0xd8);
+	hud_asked = 0;
+	n = menu_drawn(fn);
+	expect("menu_bars_no_hud_lookup_without_players", hud_asked == 0 && n == 0, "asked=%d calls=%d", hud_asked, n);
+	*(uint32_t *)(menu_gui + 0xdc) = (uint32_t)hud;
+	owner_slot = (uint32_t *)(hud + 0xd8);
+	menu_drawn(fn);
+	expect("menu_bars_costume_chooser", bars_quads_ok(0xbd000000), "colour=0x%08x blocks=%d", d3d_verts[4], d3d_blocks);
+	hud[0xdc] = 0;
+	n = menu_drawn(fn);
+	expect("menu_bars_none_with_chooser_closed", n == 0, "calls=%d", n);
+	memset(hud, 0, sizeof hud);
+	owner_slot = NULL;
+	n = menu_drawn(fn);
+	expect("menu_bars_none_without_menu", n == 0, "calls=%d", n);
+	for (int c = 0; c < 3; c++) {
+		if (c == 0)
+			no_session = 1;
+		else if (c == 1)
+			*(uint32_t *)(menu_session + 0x14) = 0;
+		else
+			*(uint32_t *)(WIN_SESSIONS + delta) = 0;
+		menu_drawn(fn);
+		static const char *why[3] = {"menu_bars_black_without_session", "menu_bars_black_without_game",
+					     "menu_bars_black_without_session_manager"};
+		expect(why[c], bars_quads_ok(0xff000000), "colour=0x%08x blocks=%d", d3d_verts[4], d3d_blocks);
+		no_session = 0;
+		*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
+	}
+	gfx_holder[0xa4 / 4] = 0;
+	n = menu_drawn(fn);
+	expect("menu_bars_none_without_device", n == 0, "calls=%d", n);
+	gfx_holder[0xa4 / 4] = (uint32_t)device;
+	win_in_game_session();
+}
+
 static void test_menu_bars(uint32_t fn)
 {
+	if (tg->pe) {
+		test_menu_bars_d3d(fn);
+		return;
+	}
 	if (strcmp(tg->name, "cq1-81338-linux") != 0)
 		return;
 	static uint8_t ctx[0x1400];

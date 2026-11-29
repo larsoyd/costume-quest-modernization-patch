@@ -5,10 +5,22 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import BTN_DPAD_DOWN, ProbeClient  # noqa: E402
+import harness  # noqa: E402
+from harness import BTN_DPAD_DOWN, ProbeClient, parse_kv  # noqa: E402
 
 W, H, OUT = int(os.environ["CQ_W"]), int(os.environ["CQ_H"]), os.environ["CQ_OUT"]
-probe = ProbeClient(os.environ["CQ_SOCK"], 90)
+HZ, SCENARIO = int(os.environ.get("CQ_HZ", "60")), os.environ.get("CQ_SCENARIO", "")
+
+
+class WinProbe(ProbeClient):
+    def dump(self, path):
+        ok, kv, raw = parse_kv(self.cmd("dump Z:" + path.replace("/", "\\")))
+        if not ok:
+            raise RuntimeError(f"dump failed: {raw}")
+        return int(kv["w"]), int(kv["h"]), int(kv["frame"]), path
+
+
+probe = WinProbe(os.environ["CQ_SOCK"], 90)
 
 
 def cmd(text):
@@ -63,7 +75,20 @@ def hover(sx, sy):
     wait(48)
 
 
+def enter_game():
+    hover(640, 264)
+    press("Return", 180)
+    press("Return", 180)
+    press("Down", 60)
+    press("Return", 1500)
+    wait(720)
+
+
 wait(840)
+if SCENARIO:
+    enter_game()
+    run = getattr(harness, "scenario_" + SCENARIO)
+    sys.exit(run(probe, HZ, OUT, enter=lambda cli, hz, out_dir: None))
 shot("menu")
 for _ in range(2):
     cmd(f"pad_btn {BTN_DPAD_DOWN} 1")
@@ -79,12 +104,7 @@ for sx in (435, 400, 845, 885):
     hover(640, 264)
     hover(sx, 436)
     shot(f"hx_{sx}")
-hover(640, 264)
-press("Return", 180)
-press("Return", 180)
-press("Down", 60)
-press("Return", 1500)
-wait(720)
+enter_game()
 shot("hud")
 hold("s", 120)
 hold("w", 120)

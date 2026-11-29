@@ -6,3 +6,6 @@ aspect_16_9 0x00a2f778
 flash_manager 0x00a8fd64
 half 0x009595c0
 stage_width 0x0096e11c
+sessions 0x00a8fc98
+active_session 0x0054f650
+local_player_hud 0x005802a0
