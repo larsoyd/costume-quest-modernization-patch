@@ -1,6 +1,6 @@
 # <p align="center">Costume Quest Modernization Patch</p>
 
-<p align="center"><b>A Patch Set for Double Fine's Costume Quest (2011) on Modern Resolutions</b></p>
+<p align="center"><b>A Patch Set for Double Fine's Costume Quest (2011)</b></p>
 
 <table align="center">
   <tr><td align="center">
