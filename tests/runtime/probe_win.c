@@ -726,6 +726,92 @@ static int dump_window(const char *path, int *out_w, int *out_h)
 	return ok;
 }
 
+static int copy_saves(const char *to)
+{
+	char pat[MAX_PATH], from[MAX_PATH], dst[MAX_PATH];
+	WIN32_FIND_DATAA fd;
+	int files = 0;
+	snprintf(pat, sizeof pat, "%s\\*", saves);
+	HANDLE h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return 0;
+	do {
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			continue;
+		snprintf(from, sizeof from, "%s\\%s", saves, fd.cFileName);
+		snprintf(dst, sizeof dst, "%s\\%s", to, fd.cFileName);
+		files += CopyFileA(from, dst, FALSE) != 0;
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+	return files;
+}
+
+static const char *where_lua =
+	"local p = game.GetLocalPlayer() "
+	"local function s(f) local ok, v = pcall(f) return ok and tostring(v) or '?' end "
+	"return 'domain=' .. s(function() return domain.GetName(domain.GetDomainFromEntity(p)) end) .. "
+	"' mission=' .. s(function() return game.GetMissionName(game.GetActiveMission()) end)";
+
+// F9 keeps where the player is, what the game was doing, a frame and the saves
+static void mark(void)
+{
+	static int count;
+	char dir[MAX_PATH], path[MAX_PATH], info[512], line[1024];
+	void *w = world_at(0), *sg = *(void **)SCENE_ROOT;
+	DWORD n = GetEnvironmentVariableA("CQ_PROBE_MARKS", dir, sizeof dir);
+	if (!n || n >= sizeof dir || !w || !sg)
+		return plog("[mark] refused: dir=%s world=%p", n ? dir : "unset", w);
+	float *pos = &AT(sg, PLAYER_POS, float);
+	lua_exec(where_lua, info, sizeof info);
+	snprintf(path, sizeof path, "%s\\mark-%d", dir, ++count);
+	CreateDirectoryA(path, NULL);
+	snprintf(path, sizeof path, "%s\\mark-%d\\saves", dir, count);
+	CreateDirectoryA(path, NULL);
+	int files = copy_saves(path);
+	snprintf(path, sizeof path, "%s\\mark-%d\\where", dir, count);
+	FILE *f = fopen(path, "w");
+	if (f) {
+		fprintf(f, "%.3f %.3f %.3f\n", pos[0], pos[1], pos[2]);
+		fclose(f);
+	}
+	snprintf(line, sizeof line, "[mark] id=%d frame=%ld time=%.2f rate=%.0f x=%.3f y=%.3f z=%.3f saves=%d %s", count,
+		 frames, AT(w, 0xa30, double), 1 / AT(w, 0xa40, float), pos[0], pos[1], pos[2], files, info);
+	plog("%s", line);
+	snprintf(path, sizeof path, "%s\\marks.txt", dir);
+	if ((f = fopen(path, "a"))) {
+		fprintf(f, "%s\n", line);
+		fclose(f);
+	}
+	snprintf(path, sizeof path, "%s\\mark-%d\\frame.ppm", dir, count);
+	dump_window(path, NULL, NULL);
+}
+
+// F10 puts the player back at the mark this session started from
+static void go_to_mark(void)
+{
+	char at[128], code[256], res[256];
+	float x, y, z;
+	DWORD n = GetEnvironmentVariableA("CQ_PROBE_GOTO", at, sizeof at);
+	if (!n || n >= sizeof at || sscanf(at, "%f %f %f", &x, &y, &z) != 3)
+		return plog("[mark] refused: goto=%s", n ? at : "unset");
+	snprintf(code, sizeof code, "game.TeleportPlayer(game.GetLocalPlayer(), nil, %.3f, %.3f, %.3f)", x, y, z);
+	lua_exec(code, res, sizeof res);
+}
+
+static HWND game_window(void);
+
+static void poll_mark_keys(void)
+{
+	static int held[2];
+	static const int keys[2] = {VK_F9, VK_F10};
+	for (int i = 0; i < 2; i++) {
+		int down = (GetAsyncKeyState(keys[i]) & 0x8000) && GetForegroundWindow() == game_window();
+		if (down && !held[i])
+			i ? go_to_mark() : mark();
+		held[i] = down;
+	}
+}
+
 static XINPUT_STATE vpad;
 static int vpad_enabled, vpad_attached;
 static DWORD (WINAPI *real_xinput_state)(DWORD, XINPUT_STATE *);
@@ -998,6 +1084,7 @@ static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *a, const R
 	if (frames % 30 == 0 || frames < 3)
 		plog("[frame] n=%ld t=%.6f dt_ms=%.3f", frames, t - t0, last_dt_ms);
 	sim_state();
+	poll_mark_keys();
 	rpc_frame();
 	return real_present(dev, a, b, w, r);
 }
