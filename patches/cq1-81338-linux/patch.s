@@ -153,6 +153,7 @@ flash_viewport:
 	mov	[esp], eax
 	call	dword ptr [ecx+0x54]
 	add	esp, 16
+	call	menu_bars
 	pop	dword ptr [esi+0x3c]
 	pop	dword ptr [esi+0x34]
 	pop	esi
@@ -230,10 +231,10 @@ mouse_x:
 	pop	eax
 	ret
 
-# battles sit on a black matte and pause menus dim the sides outside 16:9
+# battles sit on a black matte outside 16:9
 battle_bars:
 	cmp	byte ptr ds:0x091a5710, 0
-	je	pause_bars
+	je	3f
 	pushad
 	mov	ebp, edx
 	mov	edi, ecx
@@ -838,8 +839,17 @@ min_walk_sq:
 	.float	1e-10
 min_climb_y:
 	.float	0.025
-pause_dim:
-	.long	0, 0, 0, 0x3f0ccccd
+	.section .cave_e,"ax"
+# the bars take the backdrop of whichever in-game menu is drawing
+menu_bars:
+	mov	eax, [esi+0x3c]
+	cmp	eax, [esp+4]
+	je	9f
+	mov	ecx, [esi+0x34]
+	mov	edx, [esp+0x68]
+	jmp	pause_bars
+9:
+	ret
 
 pause_bars:
 	pushad
@@ -848,62 +858,103 @@ pause_bars:
 	mov	eax, ds:0x09182dd0
 	test	eax, eax
 	jz	9f
-	sub	esp, 16
+	sub	esp, 12
 	mov	[esp], eax
 	call	0x086041d0
-	add	esp, 16
+	add	esp, 12
 	test	eax, eax
 	jz	9f
 	mov	eax, [eax+0x14]
 	test	eax, eax
 	jz	9f
-	cmp	ebx, [eax+0x154]
+	xor	ecx, ecx
+2:
+	cmp	ebx, [eax+ecx*4+0x14c]
 	je	1f
-	cmp	ebx, [eax+0x158]
-	jne	9f
+	inc	ecx
+	cmp	ecx, 6
+	jb	2b
+	jmp	9f
 1:
-	sub	esp, 64
+	shl	ecx, 4
+	add	ecx, offset menu_dim
+	cmp	dword ptr [ecx+12], 0
+	je	9f
+	sub	esp, 76
+	mov	[esp+0x18], ecx
+	mov	[esp], ebp
 	xor	eax, eax
-	mov	[esp+0x20], eax
-	mov	[esp+0x24], eax
-	push	edi
-	fild	dword ptr [esp]
-	pop	eax
-	fstp	dword ptr [esp+0x28]
-	fild	dword ptr [esi+0x30]
-	fst	dword ptr [esp+0x2c]
-	fstp	dword ptr [esp+0x3c]
+	mov	[esp+4], eax
+	mov	[esp+8], eax
+	mov	eax, [esi+0x2c]
+	mov	[esp+12], eax
+	mov	eax, [esi+0x30]
+	mov	[esp+16], eax
+	call	0x08926c90
+	xor	eax, eax
+	call	bar_fill
 	mov	eax, [esi+0x2c]
 	sub	eax, edi
-	push	eax
-	fild	dword ptr [esp]
-	pop	eax
-	fstp	dword ptr [esp+0x30]
-	mov	dword ptr [esp+0x34], 0
-	fild	dword ptr [esi+0x2c]
-	fstp	dword ptr [esp+0x38]
-	lea	eax, [esp+0x20]
-	call	dim_blit
-	lea	eax, [esp+0x30]
-	call	dim_blit
-	add	esp, 64
+	call	bar_fill
+	mov	[esp], ebp
+	xor	eax, eax
+	mov	[esp+4], eax
+	mov	[esp+8], eax
+	mov	eax, [esi+0x2c]
+	mov	[esp+12], eax
+	mov	eax, [esi+0x30]
+	mov	[esp+16], eax
+	call	0x08926d20
+8:
+	add	esp, 76
 9:
 	popad
 	ret
 
-dim_blit:
+	.section .cave_d,"ax"
+# backdrop per gui slot, from stamp shop to sell screen
+# the two pause screens draw none of their own
+menu_dim:
+	.long	0, 0, 0, 0x3f39999a
+	.long	0, 0, 0, 0x3f39999a
+	.long	0, 0, 0, 0
+	.long	0, 0, 0, 0
+	.long	0, 0, 0, 0x3f800000
+	.long	0x3ecccccd, 0x3ecccccd, 0x3ecccccd, 0x3f800000
+
+	.section .cave_f,"ax"
+# scissor one bar at x = eax, then clear opaque backdrops and blend the rest
+bar_fill:
 	sub	esp, 44
+	mov	[esp], ebp
+	mov	[esp+4], eax
+	mov	dword ptr [esp+8], 0
+	mov	[esp+12], edi
+	mov	eax, [esi+0x30]
+	mov	[esp+16], eax
+	call	0x08926d20
+	mov	eax, [esp+0x48]
+	mov	[esp], ebp
+	cmp	dword ptr [eax+12], 0x3f800000
+	je	1f
 	mov	edx, ds:0x09192980
 	mov	edx, [edx+0x130]
-	mov	ecx, [ebp+0x12ec]
-	mov	[esp], ebp
 	mov	[esp+4], edx
-	mov	[esp+8], ecx
+	mov	edx, [ebp+0x12ec]
+	mov	[esp+8], edx
 	mov	dword ptr [esp+12], 0x08f13088
 	mov	dword ptr [esp+16], 0
-	mov	[esp+20], eax
-	mov	dword ptr [esp+24], offset pause_dim
+	mov	dword ptr [esp+20], 0
+	mov	[esp+24], eax
 	mov	dword ptr [esp+28], 0
 	call	0x088ff7b0
+	jmp	2f
+1:
+	mov	[esp+4], eax
+	mov	dword ptr [esp+8], 1
+	mov	dword ptr [esp+12], 0
+	mov	dword ptr [esp+16], 0
+	call	0x08926020
+2:
 	add	esp, 44
 	ret

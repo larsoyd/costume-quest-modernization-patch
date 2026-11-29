@@ -315,6 +315,10 @@ static void stub_render_calls(void)
 
 #define RENDER_CONTEXT 0x5eed0000u
 
+static uint32_t *owner_slot;
+static uint32_t render_ctx = RENDER_CONTEXT;
+
+
 // call the cave the way the game does, from a 16 byte aligned stack
 static void flash_viewport(uint32_t fn, int32_t *view)
 {
@@ -326,13 +330,15 @@ static void flash_viewport(uint32_t fn, int32_t *view)
 	root[0] = vtable;
 	view[0] = (int32_t)root;
 	owner[0x44 / 4] = (uint32_t)view;
+	if (owner_slot)
+		*owner_slot = (uint32_t)owner;
 	if (tg->pe) {
 		__asm__ volatile("call *%0" : : "r"(fn), "S"(owner) : "eax", "ecx", "edx", "memory", "cc");
 		return;
 	}
 	frame[3] = RENDER_CONTEXT;
 	int32_t *v = view;
-	uint32_t rc = RENDER_CONTEXT, *o = owner;
+	uint32_t rc = render_ctx, *o = owner;
 	__asm__ volatile("push %%ebp\n\t"
 			 "mov %%esp, %%eax\n\t"
 			 "and $-16, %%esp\n\t"
@@ -700,6 +706,92 @@ static void test_min_step(void)
 		}
 }
 
+struct blit {
+	float box[4], colour[4];
+};
+static volatile struct blit blits[4];
+static volatile int nblits;
+
+STUB static void stub_blit(uint32_t ctx, uint32_t src, uint32_t dst, uint32_t shader, uint32_t sbox,
+			   float *box, float *colour, uint32_t flag)
+{
+	(void)ctx, (void)src, (void)dst, (void)shader, (void)sbox, (void)flag;
+	if (nblits < 4) {
+		for (int i = 0; i < 4; i++)
+			blits[nblits].box[i] = box ? box[i] : -1, blits[nblits].colour[i] = colour[i];
+	}
+	nblits++;
+}
+
+static uint8_t menu_session[0x40], menu_gui[0x200];
+
+static void *stub_session(void *mgr)
+{
+	(void)mgr;
+	return menu_session;
+}
+
+static void test_menu_bars(uint32_t fn)
+{
+	if (strcmp(tg->name, "cq1-81338-linux") != 0)
+		return;
+	static uint8_t mgr[0x40], ctx[0x1400];
+	static const char *names[6] = {"stamp_shop", "notebook", "pause", "cutscene_pause", "char_select", "sell_screen"};
+	static const float want[6][4] = {
+		{0, 0, 0, 0.725f}, {0, 0, 0, 0.725f}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 1}, {0.4f, 0.4f, 0.4f, 1},
+	};
+	static const uint32_t scissors[3][2] = {{0, 440}, {3000, 440}, {0, 3440}};
+	render_ctx = (uint32_t)ctx;
+	*(uint32_t *)0x09182dd0 = (uint32_t)mgr;
+	*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
+	redirect(0x086041d0, stub_session);
+	redirect(0x088ff7b0, stub_blit);
+	*(uint8_t *)tg->battle = 0;
+	for (int k = 0; k < 6; k++) {
+		memset(menu_gui, 0, sizeof menu_gui);
+		owner_slot = (uint32_t *)(menu_gui + 0x14c + 4 * k);
+		nblits = 0;
+		bars_drawn(fn, 3440, 1440);
+		int opaque = want[k][3] == 1, none = want[k][3] == 0;
+		int ok;
+		if (none) {
+			ok = ncalls == 0 && nblits == 0;
+		} else {
+			char kinds[6];
+			int n = opaque ? 6 : 4;
+			for (int i = 0; i < 6; i++)
+				kinds[i] = "vscscs"[i];
+			if (!opaque)
+				kinds[2] = 's', kinds[3] = 's';
+			ok = ncalls == n && nblits == (opaque ? 0 : 2) && calls[0].a[3] == 3440 && calls[0].a[4] == 1440;
+			for (int i = 0; ok && i < n; i++)
+				ok = calls[i].kind == kinds[i] && calls[i].entry_esp % 16 == 12;
+			int s = 0;
+			for (int i = 1; ok && i < n; i++) {
+				if (calls[i].kind != 's')
+					continue;
+				ok = calls[i].a[1] == scissors[s][0] && calls[i].a[3] == scissors[s][1] && calls[i].a[4] == 1440;
+				s++;
+			}
+			for (int i = 0; ok && i < 2; i++)
+				for (int c = 0; c < 4; c++)
+					ok = ok && (opaque ? calls[2 + 2 * i].colour[c] : blits[i].colour[c]) == want[k][c];
+		}
+		char name[64];
+		snprintf(name, sizeof name, "menu_bars_%s", names[k]);
+		expect(name, ok, "calls=%d blits=%d kinds=%c%c%c%c%c%c", ncalls, nblits, ncalls > 0 ? calls[0].kind : '-',
+		       ncalls > 1 ? calls[1].kind : '-', ncalls > 2 ? calls[2].kind : '-', ncalls > 3 ? calls[3].kind : '-',
+		       ncalls > 4 ? calls[4].kind : '-', ncalls > 5 ? calls[5].kind : '-');
+	}
+	memset(menu_gui, 0, sizeof menu_gui);
+	owner_slot = NULL;
+	nblits = 0;
+	int n = bars_drawn(fn, 3440, 1440);
+	expect("menu_bars_none_without_menu", nblits == 0 && n == 0, "blits=%d calls=%d", nblits, n);
+	*(uint32_t *)0x09182dd0 = 0;
+	render_ctx = RENDER_CONTEXT;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2) {
@@ -718,6 +810,7 @@ int main(int argc, char **argv)
 	stub_render_calls();
 	test_flash_viewport(call_target(tg->flash));
 	test_battle_bars(call_target(tg->flash));
+	test_menu_bars(call_target(tg->flash));
 	test_cq1_high_fps();
 	test_min_step();
 	printf("[unit] checks=%d failures=%d\n", checks, failures);

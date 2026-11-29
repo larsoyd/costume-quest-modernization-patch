@@ -307,14 +307,16 @@ def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
     if left > 0 and world_img.shape == pause_img.shape:
         w_side = np.concatenate([world_img[:, : left - 4], world_img[:, want_w - left + 4:]], axis=1).mean()
         p_side = np.concatenate([pause_img[:, : left - 4], pause_img[:, want_w - left + 4:]], axis=1).mean()
-        w_mid = world_img[:, left + 40: want_w - left - 40].mean()
-        p_mid = pause_img[:, left + 40: want_w - left - 40].mean()
         ratio = p_side / max(1.0, w_side)
-        ok_pause = ratio < 0.75
+        w_edge = np.concatenate([world_img[:, left + 2: left + 18], world_img[:, want_w - left - 18: want_w - left - 2]], axis=1).mean()
+        p_edge = np.concatenate([pause_img[:, left + 2: left + 18], pause_img[:, want_w - left - 18: want_w - left - 2]], axis=1).mean()
+        edge_ratio = p_edge / max(1.0, w_edge)
+        # the game draws no backdrop behind its pause menu
+        ok_pause = abs(ratio - 1.0) < 0.05 and abs(edge_ratio - 1.0) < 0.05
         print(
-            f"[assert] pause_side_dim result={'PASS' if ok_pause else 'FAIL'} "
+            f"[assert] pause_undimmed result={'PASS' if ok_pause else 'FAIL'} "
             f"world_side={w_side:.1f} pause_side={p_side:.1f} ratio={ratio:.3f} "
-            f"world_mid={w_mid:.1f} pause_mid={p_mid:.1f} mid_ratio={p_mid/max(1.0,w_mid):.3f}"
+            f"edge_ratio={edge_ratio:.3f}"
         )
     # unpause
     cli.lua("game.SetIngameGUIState(0)")
@@ -530,9 +532,54 @@ def scenario_squirrel(cli, hz, out_dir):
     return 0 if ok_jump and ok_drift else 1
 
 
+def scenario_menu_bars(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    cli.wait_frames(hz)
+
+    def grab(name):
+        path = os.path.join(out_dir, f"menu_{name}.ppm")
+        w, h, _, _ = cli.dump(path)
+        return read_ppm(path).astype(float), w, h
+
+    def strips(img, w, left):
+        bars = np.concatenate([img[:, : left - 4], img[:, w - left + 4:]], axis=1)
+        edge = np.concatenate([img[:, left + 2: left + 18], img[:, w - left - 18: w - left - 2]], axis=1)
+        return bars.reshape(-1), edge.reshape(-1)
+
+    ok = True
+    for state, name in ((1, "stamp_shop"), (2, "char_select"), (3, "pause"), (4, "notebook"), (5, "sell_screen"), (7, "cutscene_pause")):
+        world, w, h = grab(f"{name}_world")
+        left = (w - h * 16 // 9) // 2
+        if left <= 8:
+            print(f"[assert] menu_bars result=FAIL reason=no_bars res={w}x{h}")
+            return 1
+        cli.lua(f"game.SetIngameGUIState({state}) return 'ok'")
+        cli.wait_frames(hz // 2)
+        img, _, _ = grab(name)
+        cli.lua("game.SetIngameGUIState(0) return 'ok'")
+        cli.wait_frames(hz // 2)
+        after, _, _ = grab(f"{name}_closed")
+        w_bars, w_edge = strips(world, w, left)
+        m_bars, m_edge = strips(img, w, left)
+        a_bars, _ = strips(after, w, left)
+        fb = np.polyfit(w_bars, m_bars, 1)
+        fe = np.polyfit(w_edge, m_edge, 1)
+        fa = np.polyfit(w_bars, a_bars, 1)
+        good = abs(fb[0] - fe[0]) < 0.03 and abs(fb[1] - fe[1]) < 3.0
+        # the game dims nothing behind its pause screens
+        if state in (3, 7):
+            good = good and fe[0] > 0.95
+        gone = fa[0] > 0.95 and abs(fa[1]) < 3.0
+        ok = ok and good and gone
+        print(f"[assert] menu_bars_{name} result={'PASS' if good else 'FAIL'} bar_slope={fb[0]:.3f} edge_slope={fe[0]:.3f} "
+              f"bar_offset={fb[1]:.1f} edge_offset={fe[1]:.1f}")
+        print(f"[assert] menu_bars_{name}_closed result={'PASS' if gone else 'FAIL'} bar_slope={fa[0]:.3f} bar_offset={fa[1]:.1f}")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "menu_bars", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -546,6 +593,8 @@ def main():
             rc = scenario_battle(cli, args.hz, args.out)
         elif args.scenario == "battle_block":
             rc = scenario_battle_block(cli, args.hz, args.out)
+        elif args.scenario == "menu_bars":
+            rc = scenario_menu_bars(cli, args.hz, args.out)
         elif args.scenario == "npc_route":
             rc = scenario_npc_route(cli, args.hz, args.out)
         elif args.scenario == "squirrel":

@@ -28,3 +28,5 @@ cave	0x08983b40	free:143
 cave_b	0x087e4ea0	free:627
 cave_c	0x08adfce0	free:466
 cave_d	0x08e2cc20	free:951
+cave_e	0x08b5a120	free:444
+cave_f	0x08ae2da0	free:407
