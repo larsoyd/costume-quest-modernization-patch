@@ -577,9 +577,30 @@ def scenario_menu_bars(cli, hz, out_dir):
     return 0 if ok else 1
 
 
+def scenario_costume_chooser(cli, hz, out_dir):
+    # seed saves must have more than one costume
+    enter_game_from_menu(cli, hz, out_dir)
+    cli.wait_frames(hz)
+    world_path, open_path = os.path.join(out_dir, "chooser_world.ppm"), os.path.join(out_dir, "chooser.ppm")
+    w, h, _, _ = cli.dump(world_path)
+    ok_lua, res = cli.lua("hud.ShowCostumeChooser(true) return 'ok'")
+    cli.wait_frames(hz)
+    cli.dump(open_path)
+    world, img = read_ppm(world_path).astype(float), read_ppm(open_path).astype(float)
+    left = (w - h * 16 // 9) // 2
+    bars = (np.concatenate([world[:, : left - 4], world[:, w - left + 4:]], axis=1).reshape(-1),
+            np.concatenate([img[:, : left - 4], img[:, w - left + 4:]], axis=1).reshape(-1))
+    edge = (np.concatenate([world[:, left + 2: left + 18], world[:, w - left - 18: w - left - 2]], axis=1).reshape(-1),
+            np.concatenate([img[:, left + 2: left + 18], img[:, w - left - 18: w - left - 2]], axis=1).reshape(-1))
+    fb, fe = np.polyfit(*bars, 1), np.polyfit(*edge, 1)
+    ok = ok_lua and fe[0] < 0.5 and abs(fb[0] - fe[0]) < 0.03 and abs(fb[1] - fe[1]) < 3.0
+    print(f"[assert] costume_chooser_bars result={'PASS' if ok else 'FAIL'} bar_slope={fb[0]:.3f} edge_slope={fe[0]:.3f} lua={res}")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "battle_block", "house2", "menu_bars", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "costume_chooser", "house2", "menu_bars", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -601,6 +622,8 @@ def main():
             rc = scenario_squirrel(cli, args.hz, args.out)
         elif args.scenario == "pad_late":
             rc = scenario_pad_late(cli, args.hz, args.out)
+        elif args.scenario == "costume_chooser":
+            rc = scenario_costume_chooser(cli, args.hz, args.out)
         elif args.scenario == "house2":
             rc = scenario_house2(cli, args.hz, args.out)
         elif args.scenario == "stairs":

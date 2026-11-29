@@ -731,6 +731,15 @@ static void *stub_session(void *mgr)
 	return menu_session;
 }
 
+static uint8_t hud[0x100];
+static volatile int hud_asked;
+
+static void *stub_hud(void)
+{
+	hud_asked++;
+	return hud;
+}
+
 static void test_menu_bars(uint32_t fn)
 {
 	if (strcmp(tg->name, "cq1-81338-linux") != 0)
@@ -745,6 +754,7 @@ static void test_menu_bars(uint32_t fn)
 	*(uint32_t *)0x09182dd0 = (uint32_t)mgr;
 	*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
 	redirect(0x086041d0, stub_session);
+	redirect(0x085e8920, stub_hud);
 	redirect(0x088ff7b0, stub_blit);
 	*(uint8_t *)tg->battle = 0;
 	for (int k = 0; k < 6; k++) {
@@ -784,9 +794,25 @@ static void test_menu_bars(uint32_t fn)
 		       ncalls > 4 ? calls[4].kind : '-', ncalls > 5 ? calls[5].kind : '-');
 	}
 	memset(menu_gui, 0, sizeof menu_gui);
-	owner_slot = NULL;
+	hud[0xdc] = 1;
+	owner_slot = (uint32_t *)(hud + 0xd8);
+	hud_asked = nblits = 0;
+	bars_drawn(fn, 3440, 1440);
+	expect("menu_bars_no_hud_lookup_without_players", hud_asked == 0 && nblits == 0, "asked=%d blits=%d", hud_asked, nblits);
+	*(uint32_t *)(menu_gui + 0xdc) = (uint32_t)hud;
+	owner_slot = (uint32_t *)(hud + 0xd8);
+	nblits = 0;
+	bars_drawn(fn, 3440, 1440);
+	int chooser = nblits == 2 && ncalls == 4 && fabsf(blits[0].colour[3] - 0.74f) < 1e-4f && blits[1].colour[3] == blits[0].colour[3];
+	expect("menu_bars_costume_chooser", chooser, "blits=%d calls=%d alpha=%.3f", nblits, ncalls, blits[0].colour[3]);
+	hud[0xdc] = 0;
 	nblits = 0;
 	int n = bars_drawn(fn, 3440, 1440);
+	expect("menu_bars_none_with_chooser_closed", nblits == 0 && n == 0, "blits=%d calls=%d", nblits, n);
+	memset(hud, 0, sizeof hud);
+	owner_slot = NULL;
+	nblits = 0;
+	n = bars_drawn(fn, 3440, 1440);
 	expect("menu_bars_none_without_menu", nblits == 0 && n == 0, "blits=%d calls=%d", nblits, n);
 	*(uint32_t *)0x09182dd0 = 0;
 	render_ctx = RENDER_CONTEXT;

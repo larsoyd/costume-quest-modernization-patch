@@ -874,7 +874,18 @@ pause_bars:
 	inc	ecx
 	cmp	ecx, 6
 	jb	2b
-	jmp	9f
+	cmp	dword ptr [eax+0xdc], 0
+	je	9f
+	sub	esp, 12
+	call	0x085e8920
+	add	esp, 12
+	test	eax, eax
+	jz	9f
+	cmp	byte ptr [eax+0xdc], 0
+	je	9f
+	cmp	ebx, [eax+0xd8]
+	jne	9f
+	mov	ecx, 6
 1:
 	shl	ecx, 4
 	add	ecx, offset menu_dim
@@ -921,6 +932,8 @@ menu_dim:
 	.long	0, 0, 0, 0
 	.long	0, 0, 0, 0x3f800000
 	.long	0x3ecccccd, 0x3ecccccd, 0x3ecccccd, 0x3f800000
+# the hud costume chooser comes last
+	.long	0, 0, 0, 0x3f3d70a4
 
 	.section .cave_f,"ax"
 # scissor one bar at x = eax, then clear opaque backdrops and blend the rest
