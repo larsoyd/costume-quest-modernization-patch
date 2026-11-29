@@ -21,8 +21,10 @@ def report(name, ok, **values):
 def ppm(path):
     with open(path, "rb") as f:
         data = f.read()
-    magic, w, h, _, pixels = data.split(maxsplit=4)
-    return np.frombuffer(pixels, np.uint8).reshape(int(h), int(w), 3)
+    # one byte ends the header, the first pixel may look like whitespace
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+\d+\s", data)
+    w, h = int(m.group(1)), int(m.group(2))
+    return np.frombuffer(data, np.uint8, w * h * 3, m.end()).reshape(h, w, 3)
 
 
 def lines(run, tag):
