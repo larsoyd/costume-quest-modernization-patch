@@ -31,6 +31,12 @@ Every change is a small rewrite of the executable, checked against the expected 
 
 On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The library path, the display mode lookup, the controller changes and the frame rate apply at every size. The new code lives in unused parts of the executable, which the build tool checks for size.
 
+## The Windows build
+
+The Windows executable gets the same changes, rewritten for its own code. The new code sits in a section added at the end of the file, with relocation entries for every address it uses, so Windows can still load the game at a random address. The battle and menu side bars are drawn with Direct3D 9 calls instead of the renderer's own, inside a state block that puts every device setting back afterwards. The Linux-only library path, display mode and SDL2 controller changes are not needed, as the Windows build reads controllers through XInput and lists display modes through Direct3D.
+
+The stamp shop's backdrop is darker on Windows and dims the screen edges almost to black, so its bars follow that. The refresh rate comes from the display mode the game applied, or the desktop mode in a window.
+
 ## Frame rate
 
 The game advances its logic in fixed 30 Hz ticks and only draws when a tick has run. The patch sets the tick length to the refresh period of the game's display mode, from 30 to 240 Hz, so it draws once per refresh. At 30 Hz every value is the original one.

@@ -87,8 +87,10 @@ def enter_game():
 wait(840)
 if SCENARIO:
     enter_game()
-    run = getattr(harness, "scenario_" + SCENARIO)
-    sys.exit(run(probe, HZ, OUT, enter=lambda cli, hz, out_dir: None))
+    skip = lambda cli, hz, out_dir: None  # noqa: E731
+    if SCENARIO == "pause_hotplug":
+        sys.exit(harness.scenario_pause_and_hotplug(probe, HZ, OUT, W, H, enter=skip))
+    sys.exit(getattr(harness, "scenario_" + SCENARIO)(probe, HZ, OUT, enter=skip))
 shot("menu")
 for _ in range(2):
     cmd(f"pad_btn {BTN_DPAD_DOWN} 1")

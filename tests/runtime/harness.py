@@ -192,8 +192,8 @@ def enter_game_from_menu(cli, hz, out_dir):
     cli.wait_frames(max(20, hz // 3))
 
 
-def scenario_battle(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_battle(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
     print(f"[harness] loaded mission={mission}")
 
@@ -233,8 +233,8 @@ def scenario_battle(cli, hz, out_dir):
     return 0 if ok_rate else 1
 
 
-def scenario_house2(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_house2(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
     print(f"[harness] loaded mission={mission}")
 
@@ -293,8 +293,8 @@ def check_pad_map(cli, label):
     return ok
 
 
-def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     w1, h1, _, _ = cli.dump(os.path.join(out_dir, "world.ppm"))
     print(f"[metric] world_dump={w1}x{h1}")
     ok_dim = (w1 == want_w and h1 == want_h)
@@ -352,12 +352,12 @@ def scenario_pause_and_hotplug(cli, hz, out_dir, want_w, want_h):
     return 0 if (ok_dim and ok_pause and ok_hotplug and ok_map) else 1
 
 
-def scenario_pad_late(cli, hz, out_dir):
+def scenario_pad_late(cli, hz, out_dir, enter=enter_game_from_menu):
     cli.wait_until(lambda: cli.status().get("frame", 0) > 20, timeout=20.0, label="boot frames")
     before = int(cli.status().get("pads", 0))
     cli.pad_attach(True)
     cli.wait_frames(max(12, hz // 6))
-    enter_game_from_menu(cli, hz, out_dir)
+    enter(cli, hz, out_dir)
     print(f"[metric] pads_before_attach={before}")
     ok = check_pad_map(cli, "late")
     cli.pad_attach(False)
@@ -368,8 +368,8 @@ def scenario_pad_late(cli, hz, out_dir):
     return 0 if ok else 1
 
 
-def scenario_stairs(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_stairs(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     cli.wait_until(lambda: cli.status().get("w0_time", 0.0) > 2.0, timeout=15.0, step_frames=max(4, hz // 15), label="post-load settle")
     # teleport to house 2 staircase foot and climb -z onto porch
     cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, -12.000, 2.950, 27.800)")
@@ -417,8 +417,8 @@ def scenario_stairs(cli, hz, out_dir):
     return 0 if ok_smooth else 1
 
 
-def scenario_battle_block(cli, hz, out_dir):
-    enter_game_from_menu(cli, hz, out_dir)
+def scenario_battle_block(cli, hz, out_dir, enter=enter_game_from_menu):
+    enter(cli, hz, out_dir)
     ok, mission = cli.lua("return tostring(game.GetMissionName(game.GetActiveMission()))")
     print(f"[harness] loaded mission={mission}")
     ok_map = check_pad_map(cli, "boot")
@@ -490,9 +490,9 @@ def scenario_battle_block(cli, hz, out_dir):
     return 0 if (ok_map and saw_block and block_ok) else 1
 
 
-def scenario_npc_route(cli, hz, out_dir):
+def scenario_npc_route(cli, hz, out_dir, enter=enter_game_from_menu):
     # seed saves must be the roam town save with the princess group at the park
-    enter_game_from_menu(cli, hz, out_dir)
+    enter(cli, hz, out_dir)
     cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 148.7, 3.2, 60.5) return 'ok'")
     sx, sz = 145.6, 72.3
     ok, picked = cli.lua(
@@ -513,9 +513,9 @@ def scenario_npc_route(cli, hz, out_dir):
     return 0 if ok_walk else 1
 
 
-def scenario_squirrel(cli, hz, out_dir):
+def scenario_squirrel(cli, hz, out_dir, enter=enter_game_from_menu):
     # seed saves must be the roam town save before wren at the cherry tree yard
-    enter_game_from_menu(cli, hz, out_dir)
+    enter(cli, hz, out_dir)
     pos = "local x,y,z=game.GetAbsPosition(game.GetLocalPlayer()) return string.format('%.3f %.3f',x,z)"
     cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 121.2, 3.2, 103.0) return 'ok'")
     cli.wait_frames(max(15, hz // 2))

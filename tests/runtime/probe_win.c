@@ -918,6 +918,41 @@ static char rpc_line[2304], rpc_reply_buf[2048];
 static volatile LONG rpc_pending;
 static long wait_until = -1;
 
+// the game reads the assigned pad, or the fallback one while none is assigned
+static int vg_status(char *buf, size_t sz)
+{
+	uint8_t *mgr = (uint8_t *)0x00a96288, *vg = mgr + 0xc;
+	int idx = AT(mgr, 0x514, int);
+	if (idx != -1 && AT(mgr, 8, uint8_t *))
+		vg = AT(mgr, 8, uint8_t *) + idx * 0x2ec + 0x30;
+	unsigned vp = 0, vd = 0;
+	for (int i = 0; i < 4; i++)
+		vp |= (vg[0xa2 + i] ? 1u : 0) << i, vd |= (vg[0xf8 + i] ? 1u : 0) << i;
+	return snprintf(buf, sz, " vg_p=%u vg_d=%u", vp, vd);
+}
+
+static int pad_status(char *buf, size_t sz)
+{
+	void *pim = *(void **)0x00a9e2b4;
+	if (!pim)
+		return snprintf(buf, sz, " pads=0");
+	int pads = AT(pim, 0x1c, int), off = snprintf(buf, sz, " pads=%d", pads);
+	for (int i = 0; i < pads && i < 4; i++) {
+		void *dev, *mgr = pim;
+		int user = -1, on = 0;
+		__asm__ volatile("pushl %2\n\tpushl $2\n\tcall *%3" : "=a"(dev), "+d"(mgr) : "r"(i), "r"(0x00529d30) : "ecx", "memory", "cc");
+		if (dev) {
+			void *fn = (*(void ***)dev)[7], *self = dev;
+			__asm__ volatile("call *%2" : "=a"(user), "+c"(self) : "r"(fn) : "edx", "memory", "cc");
+			int who = user;
+			mgr = pim;
+			__asm__ volatile("call *%3" : "=a"(on), "+d"(mgr), "+D"(who) : "r"(0x0052ca60) : "ecx", "memory", "cc");
+		}
+		off += snprintf(buf + off, sz - off, " pad%d_idx=%d pad%d_on=%u", i, user, i, on & 0xff);
+	}
+	return off;
+}
+
 static void rpc_status(char *buf, size_t sz)
 {
 	int off = snprintf(buf, sz, "ok frame=%ld t=%.4f dt_ms=%.3f", frames, now() - t0, last_dt_ms);
@@ -934,6 +969,11 @@ static void rpc_status(char *buf, size_t sz)
 		off += snprintf(buf + off, sz - off, " x=%.3f y=%.3f z=%.3f", pos[0], pos[1], pos[2]);
 		in_world = AT(w0, 0xa2c, unsigned) > 5 && (pos[0] != 0.0f || pos[1] != 0.0f || pos[2] != 0.0f);
 	}
+	off += snprintf(buf + off, sz - off, " b_state=%d b_mg=%d b_timer=%.3f b_dur=%.3f b_ok=%u b_fail=%u",
+			*(int *)0x00a8f8c0, *(int *)0x00a269d4, *(float *)0x00a8f8c4, *(float *)0x00a8f8c8,
+			*(uint8_t *)0x00a8f8d0, *(uint8_t *)0x00a8f8d1);
+	off += vg_status(buf + off, sz - off);
+	off += pad_status(buf + off, sz - off);
 	snprintf(buf + off, sz - off, " in_world=%d cutscene=%d vpad=%d\n", in_world, cutscene_playing(), vpad_attached);
 }
 

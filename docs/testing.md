@@ -53,6 +53,25 @@ The vanilla 3440x1440 capture must fail these checks, which shows they detect th
 
 When a patched capture fails, the suite captures it once more and prints it as flaky with the checks that failed the first time. A second failure fails the suite.
 
+## Windows build
+
+The Windows executable runs the same unit tests, once at its normal address and once loaded at 0x10000000 with its relocations applied:
+
+```sh
+bash tests/unit/run.sh /path/to/patched/Cq.exe
+```
+
+The runtime suite runs it under Proton in Steam's runtime, in a private user, mount and network namespace that hides the real Steam user data and the game's prefix, with a private copy of the prefix, settings and saves. A test `steam_api.dll` built from `tests/runtime/probe_win.c` stands in for Steam, keeps saves in the private folder, and offers the same socket commands as the Linux probe over TCP on localhost. Input comes from xdotool on the headless display and a hooked XInput pad.
+
+```sh
+CQ_PROTON=/path/to/Proton CQ_SLR=/path/to/SteamLinuxRuntime_4 CQ_PREFIX=/path/to/compatdata/115100 \
+  CQ_CLOUD_DIR=/path/to/userdata/ID/115100/remote \
+  bash tests/runtime/suite_win.sh "/path/to/Costume Quest" /path/to/original/Cq.exe /path/to/patched/Cq.exe \
+  /path/to/save-copy /path/to/options.sav /path/to/output
+```
+
+It captures and checks the same sizes as the Linux suite, without the SDL2 check. A run fails if the real cloud folder or prefix changed. `CQ_SCENARIO` with `run_win.sh` runs one of the scenarios below.
+
 ## Scenarios
 
 `tests/runtime/harness.py` drives the game through the probe's socket, one frame step at a time, with `run.sh` and `CQ_DRIVER`. Each scenario starts from a saved spot and asserts on game state at the given refresh rate:
