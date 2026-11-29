@@ -335,7 +335,7 @@ menu_bars:
 # backdrop per gui slot from stamp shop to sell screen, then the costume chooser
 # the two pause screens draw none of their own
 menu_dim:
-	.long	0xb9000000, 0xb9000000, 0, 0, 0xff000000, 0xff666666, 0xbd000000
+	.long	0xec000000, 0xb9000000, 0, 0, 0xff000000, 0xff666666, 0xbd000000
 
 # blend both bars in colour ebx and put every device state back after
 bar_quads:

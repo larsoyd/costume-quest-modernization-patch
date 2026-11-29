@@ -1195,7 +1195,7 @@ static int menu_drawn(uint32_t fn)
 static void test_menu_bars_d3d(uint32_t fn)
 {
 	static const char *names[6] = {"stamp_shop", "notebook", "pause", "cutscene_pause", "char_select", "sell_screen"};
-	static const uint32_t want[6] = {0xb9000000, 0xb9000000, 0, 0, 0xff000000, 0xff666666};
+	static const uint32_t want[6] = {0xec000000, 0xb9000000, 0, 0, 0xff000000, 0xff666666};
 	win_in_game_session();
 	*(uint8_t *)tg->battle = 0;
 	for (int k = 0; k < 6; k++) {
