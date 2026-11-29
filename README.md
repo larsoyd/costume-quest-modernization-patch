@@ -14,7 +14,7 @@
   <a href="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows (TODO)** that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. It also makes controllers work (Linux) and removes the game's 30 fps limit, so it runs at your screen's refresh rate.
+The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows (TODO)** that makes it play properly on modern screens. The patch removes the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. It also makes controllers work on Linux and removes the game's 30 fps limit, so it runs at your screen's refresh rate.
 
 The game's 3D view already widens on wide screens, but everything on top of it breaks. Menus and the HUD are scaled up and cut off at the top and bottom, the mouse misses what it points at, speech bubbles and battle menus drift away from the characters, and the battle card shows the world around its edges. With the fix the interface is drawn in a centred 16:9 frame exactly as on a 16:9 screen, the mouse, bubbles and battle menus line up with what you see, and the world still fills the whole width.
 
