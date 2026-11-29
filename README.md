@@ -16,8 +16,7 @@
 
 The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows (TODO)** that makes it play properly on modern systems. 
 
-The patch repairs the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440 and tweaks various elements to work as expected on ultrawides like the dimming behind the inventory screen, the border around the battle screen and much more. It also makes controllers work on Linux and fixes the game's hard limit on 30 fps so it runs at your screen's refresh rate. Various bug fixing has also been done, most of which relate to the removal of the FPS limit but also some other things. Read more about how it works here: [docs/how-it-works.md](docs/how-it-works.md), and how it is tested in [docs/testing.md](docs/testing.md).
-
+The patch repairs the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440 and tweaks various elements to work as expected on ultrawides like the dimming behind the inventory screen, the border around the battle screen and much more. It also makes controllers work on Linux and fixes the game's hard limit on 30 fps so it runs at your screen's refresh rate. Various bug fixing has also been done, most of which relate to the removal of the FPS limit but also some other things like a particle loading bug that appears to be the culprit behind many of the mysterious hitches occurring throughout the game. Read more about how it works here: [docs/how-it-works.md](docs/how-it-works.md), and how it is tested in [docs/testing.md](docs/testing.md).
 
 This is an unofficial fix. It ships no game code or assets. The installer only changes the game executable you already have from Steam and keeps a backup of the original. It can be undone with the uninstaller or by verifying the game files in Steam.
 
