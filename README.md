@@ -122,6 +122,10 @@ cd costume-quest-widescreen-fix
 - `refused: backup ... is not the original`: there is already a different file called `Cq.bin.x86.cqwide-original`. Move it somewhere else and run the installer again.
 - The game starts at 1280x720: the saved resolution or refresh rate isn't offered by your screen. Pick one in the game's options or set it with `config`.
 
+## Notes
+
+- Known issue: on wider resolutions you can see some things at the edges of the screen that are normally hidden, for example in cutscenes. This is an accepted regression.
+
 ## Credits
 
 Costume Quest was developed and published by Double Fine Productions. Its interface uses Scaleform GFx by Autodesk. This project isn't affiliated with either, and the game names and trademarks belong to their owners.
