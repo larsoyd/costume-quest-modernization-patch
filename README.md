@@ -1,6 +1,6 @@
 # <p align="center">Costume Quest Modernization Patch</p>
 
-<p align="center"><b>Ultrawide, frame rate and controller fix</b></p>
+<p align="center"><b>Updates & Fixes for Double Fine's Costume Quest (2011)</b></p>
 
 <table align="center">
   <tr><td align="center">
