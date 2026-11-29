@@ -55,19 +55,16 @@ jobs:
         run: |
           set -euo pipefail
           name=CostumeQuest-WidescreenFix
-          mkdir -p dist/linux/$name dist/windows/$name
+          mkdir -p dist/linux/$name
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/linux/$name/cq-widescreen ./cmd/cq-widescreen
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/windows/$name/cq-widescreen.exe ./cmd/cq-widescreen
           cp -r install.sh uninstall.sh lib patches LICENSE README.md dist/linux/$name/
-          cp LICENSE README.md dist/windows/$name/
           tar -C dist/linux -czf dist/$name-linux.tar.gz $name
-          (cd dist/windows && zip -qr ../$name-windows.zip $name)
-          (cd dist && sha256sum $name-linux.tar.gz $name-windows.zip | tee SHA256SUMS)
+          (cd dist && sha256sum $name-linux.tar.gz | tee SHA256SUMS)
       - name: attach to draft release
         if: inputs.release != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release }}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber
+        run: gh release upload "${{ inputs.release }}" dist/*.tar.gz dist/SHA256SUMS --clobber
   installer:
     runs-on: ubuntu-22.04
     needs: test
