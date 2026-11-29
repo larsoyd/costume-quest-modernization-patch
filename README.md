@@ -25,20 +25,6 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 
 ---
 
-## What it fixes
-
-- Menus, the HUD and the pause screen in a centred 16:9 frame instead of cropped.
-- Mouse hover and clicks land on the menu item under the pointer.
-- Speech bubbles and battle menus stay on their character.
-- Black side bars around the battle card, as at 16:9.
-- The menu side bars show the backdrop of the menu that is open.
-- What the game counts as on screen matches the wider view.
-- Game logic and drawing run at the refresh rate of the game's display mode, from 30 to 240 Hz, at the original game speed.
-- No more freeze of up to a fifth of a second when the weather and lighting change between areas, such as on the way to the carnival or the corn maze.
-- The game uses Steam's current SDL2 instead of the outdated copy it ships with, so controllers work, including one plugged in while the game runs. Resolutions saved with the old SDL2 still apply.
-
-On a 16:9 or narrower screen the interface is unchanged. The frame rate, controller and freeze fixes apply at every size.
-
 ## Requirements
 
 - Costume Quest from Steam (app 115100, build 81338), the native **Linux** version.
