@@ -24,14 +24,14 @@ while IFS=$'\t' read -r patch game; do
   if [ -e "$backup" ]; then
     [ "$(sha_of "$backup")" = "$original" ] || refuse "backup $backup exists and is not the original"
   else
-    tmp=$(mktemp "$(dirname "$exe")/.cqwide.XXXXXX")
+    tmp=$(mktemp "$(dirname "$exe")/.cqmod.XXXXXX")
     TMP_FILES+=("$tmp")
     cp -p "$exe" "$tmp"
     mv -n "$tmp" "$backup"
     [ "$(sha_of "$backup")" = "$original" ] || refuse "backup did not verify"
     log "backup=$backup"
   fi
-  out=$(mktemp "$(dirname "$exe")/.cqwide.XXXXXX")
+  out=$(mktemp "$(dirname "$exe")/.cqmod.XXXXXX")
   TMP_FILES+=("$out")
   cp -p "$exe" "$out"
   apply_changes "$out" "$patch/$(manifest_value "$patch" CHANGES)"

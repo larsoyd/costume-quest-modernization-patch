@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	widescreen "github.com/larsoyd/costume-quest-widescreen-fix"
+	cqpatch "github.com/larsoyd/costume-quest-modernization-patch"
 )
 
 type Change struct {
@@ -74,12 +74,12 @@ func ParsePatch(manifest, changes string) (Patch, error) {
 
 func Embedded() ([]Patch, error) {
 	var ps []Patch
-	for _, dir := range widescreen.PatchDirs {
-		m, err := widescreen.Patches.ReadFile(dir + "/manifest")
+	for _, dir := range cqpatch.PatchDirs {
+		m, err := cqpatch.Patches.ReadFile(dir + "/manifest")
 		if err != nil {
 			return nil, err
 		}
-		c, err := widescreen.Patches.ReadFile(dir + "/changes.tsv")
+		c, err := cqpatch.Patches.ReadFile(dir + "/changes.tsv")
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +126,7 @@ func (p Patch) apply(data []byte) ([]byte, error) {
 }
 
 func writeBeside(dest string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".cqwide.")
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".cqmod.")
 	if err != nil {
 		return err
 	}

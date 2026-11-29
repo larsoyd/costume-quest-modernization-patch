@@ -6,7 +6,7 @@ function Controller()
 
 function earlierTool()
 {
-    return installer.value("TargetDir") + "/uninstall-widescreen-fix";
+    return installer.value("TargetDir") + "/uninstall-modernization-patch";
 }
 
 // an old install holds the folder, its uninstaller restores the game first

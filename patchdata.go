@@ -1,4 +1,4 @@
-package widescreen
+package cqpatch
 
 import "embed"
 

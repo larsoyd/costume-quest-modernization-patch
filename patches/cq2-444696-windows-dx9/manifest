@@ -3,5 +3,5 @@ FOLDER=CostumeQuest2
 ORIGINAL_SHA256=dafd765a9991f6732c17af086acaae76aa3f91a79aa53391417da7aa6c904bb2
 PATCHED_SHA256=b4d0e263dc86abe8338024c5cf932594efbc58eaeb10f16b9e567115aa15f815
 EXE=CostumeQuest2_DX9.exe
-BACKUP=CostumeQuest2_DX9.exe.cqwide-original
+BACKUP=CostumeQuest2_DX9.exe.cqmod-original
 CHANGES=changes.tsv

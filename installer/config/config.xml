@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Installer>
-    <Name>Costume Quest Widescreen Fix</Name>
+    <Name>Costume Quest Modernization Patch</Name>
     <Version>1.0.0</Version>
-    <Title>Costume Quest Widescreen Fix</Title>
+    <Title>Costume Quest Modernization Patch</Title>
     <Publisher>larsoyd</Publisher>
-    <ProductUrl>https://github.com/larsoyd/costume-quest-widescreen-fix</ProductUrl>
-    <TargetDir>@HomeDir@/.local/share/costume-quest-widescreen-fix</TargetDir>
-    <MaintenanceToolName>uninstall-widescreen-fix</MaintenanceToolName>
+    <ProductUrl>https://github.com/larsoyd/costume-quest-modernization-patch</ProductUrl>
+    <TargetDir>@HomeDir@/.local/share/costume-quest-modernization-patch</TargetDir>
+    <MaintenanceToolName>uninstall-modernization-patch</MaintenanceToolName>
     <RemoveTargetDir>true</RemoveTargetDir>
     <AllowSpaceInPath>true</AllowSpaceInPath>
     <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>

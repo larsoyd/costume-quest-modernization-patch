@@ -22,7 +22,7 @@ make_patch() {
   local w512
   w512=$(od -An -tx4 -j 512 -N4 "$work/build/original" | tr -d ' \n')
   printf '0x00000100\t0x8b53448b\t0x45122fe8\tviewport\n0x00000200\t0x%s\t0x90909090\tcave\n' "$w512" > "$patches/test/changes.tsv"
-  printf 'GAME=test\nRELEASE=yes\nFOLDER=%s\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nEXE=%s\nBACKUP=%s.cqwide-original\nCHANGES=changes.tsv\n' \
+  printf 'GAME=test\nRELEASE=yes\nFOLDER=%s\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nEXE=%s\nBACKUP=%s.cqmod-original\nCHANGES=changes.tsv\n' \
     "$folder" "$(sha "$work/build/original")" "$(sha "$work/build/patched")" "$exe" "$(basename "$exe")" > "$patches/test/manifest"
 }
 
@@ -39,10 +39,10 @@ run() { HOME="$work/user" timeout 60 bash "$ROOT/$1" --patches-dir "$work/patche
 
 fresh
 if run install.sh && [ "$(sha "$game/Cq.bin.x86")" = "$(sha "$work/build/patched")" ] &&
-  [ "$(sha "$game/Cq.bin.x86.cqwide-original")" = "$(sha "$work/build/original")" ] &&
+  [ "$(sha "$game/Cq.bin.x86.cqmod-original")" = "$(sha "$work/build/original")" ] &&
   [ "$(stat -c %a "$game/Cq.bin.x86")" = 751 ]; then ok install_from_steam_library; else bad install_from_steam_library "$(cat "$work/out")"; fi
 if run install.sh && grep -q 'already patched' "$work/out"; then ok install_twice_is_noop; else bad install_twice_is_noop "$(cat "$work/out")"; fi
-if run uninstall.sh && cmp -s "$game/Cq.bin.x86" "$work/build/original" && [ ! -e "$game/Cq.bin.x86.cqwide-original" ]; then
+if run uninstall.sh && cmp -s "$game/Cq.bin.x86" "$work/build/original" && [ ! -e "$game/Cq.bin.x86.cqmod-original" ]; then
   ok uninstall_restores_bytes; else bad uninstall_restores_bytes "$(cat "$work/out")"; fi
 if run uninstall.sh && grep -q 'nothing to restore' "$work/out"; then ok uninstall_twice_is_noop; else bad uninstall_twice_is_noop "$(cat "$work/out")"; fi
 
@@ -50,16 +50,16 @@ fresh
 printf 'x' | dd of="$game/Cq.bin.x86" bs=1 seek=7 conv=notrunc status=none
 before=$(sha "$game/Cq.bin.x86")
 if ! run install.sh && grep -q 'unknown executable' "$work/out" && [ "$(sha "$game/Cq.bin.x86")" = "$before" ] &&
-  [ ! -e "$game/Cq.bin.x86.cqwide-original" ]; then ok unknown_exe_refused; else bad unknown_exe_refused "$(cat "$work/out")"; fi
+  [ ! -e "$game/Cq.bin.x86.cqmod-original" ]; then ok unknown_exe_refused; else bad unknown_exe_refused "$(cat "$work/out")"; fi
 
 fresh
 sed -i 's/0x8b53448b/0x12345678/' "$work/patches/test/changes.tsv"
 if ! run install.sh && grep -q 'holds 0x8b53448b, expected 0x12345678' "$work/out" &&
-  cmp -s "$game/Cq.bin.x86" "$work/build/original" && ! compgen -G "$game/.cqwide.*" > /dev/null; then
+  cmp -s "$game/Cq.bin.x86" "$work/build/original" && ! compgen -G "$game/.cqmod.*" > /dev/null; then
   ok mismatched_table_refused; else bad mismatched_table_refused "$(cat "$work/out")"; fi
 
 fresh
-echo foreign > "$game/Cq.bin.x86.cqwide-original"
+echo foreign > "$game/Cq.bin.x86.cqmod-original"
 if ! run install.sh && grep -q 'is not the original' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/original"; then
   ok foreign_backup_refused; else bad foreign_backup_refused "$(cat "$work/out")"; fi
 
@@ -70,7 +70,7 @@ if ! run uninstall.sh && grep -q 'backup .* is missing' "$work/out" && cmp -s "$
 
 fresh
 run install.sh
-echo damaged > "$game/Cq.bin.x86.cqwide-original"
+echo damaged > "$game/Cq.bin.x86.cqmod-original"
 if ! run uninstall.sh && grep -q 'does not match the original' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/patched"; then
   ok damaged_backup_refused; else bad damaged_backup_refused "$(cat "$work/out")"; fi
 

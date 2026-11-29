@@ -14,7 +14,7 @@ type Display struct {
 	VSync, Windowed        bool
 }
 
-const optionsBackup = ".cqwide-previous"
+const optionsBackup = ".cqmod-previous"
 
 var resolutionRE = regexp.MustCompile(`^(\d+)x(\d+)$`)
 

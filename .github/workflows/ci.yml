@@ -54,9 +54,9 @@ jobs:
       - name: build
         run: |
           set -euo pipefail
-          name=CostumeQuest-WidescreenFix
+          name=CostumeQuest-ModernizationPatch
           mkdir -p dist/linux/$name
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/linux/$name/cq-widescreen ./cmd/cq-widescreen
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/linux/$name/cq-modernize ./cmd/cq-modernize
           cp -r install.sh uninstall.sh lib patches LICENSE README.md dist/linux/$name/
           tar -C dist/linux -czf dist/$name-linux.tar.gz $name
           (cd dist && sha256sum $name-linux.tar.gz | tee SHA256SUMS)
@@ -79,9 +79,9 @@ jobs:
       - name: tool
         run: |
           set -euo pipefail
-          pkg=installer/packages/io.github.larsoyd.cqwidescreen
+          pkg=installer/packages/io.github.larsoyd.cqmodernization
           mkdir -p "$pkg/data"
-          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$pkg/data/cq-widescreen" ./cmd/cq-widescreen
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$pkg/data/cq-modernize" ./cmd/cq-modernize
           cp README.md LICENSE "$pkg/data/"
       - name: installer framework
         run: |
@@ -96,9 +96,9 @@ jobs:
         run: |
           set -euo pipefail
           v=$(sed -n 's#.*<Version>\(.*\)</Version>.*#\1#p' installer/config/config.xml)
-          echo "OUT=CostumeQuest-WidescreenFix-$v.run" >> "$GITHUB_ENV"
-          "$IFW_BIN/binarycreator" --offline-only -c installer/config/config.xml -p installer/packages "CostumeQuest-WidescreenFix-$v.run"
-          sha256sum "CostumeQuest-WidescreenFix-$v.run"
+          echo "OUT=CostumeQuest-ModernizationPatch-$v.run" >> "$GITHUB_ENV"
+          "$IFW_BIN/binarycreator" --offline-only -c installer/config/config.xml -p installer/packages "CostumeQuest-ModernizationPatch-$v.run"
+          sha256sum "CostumeQuest-ModernizationPatch-$v.run"
       - name: attach to draft release
         if: github.event_name == 'workflow_dispatch' && inputs.release != ''
         env:

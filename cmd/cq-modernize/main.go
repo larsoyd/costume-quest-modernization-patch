@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/larsoyd/costume-quest-widescreen-fix/engine"
+	"github.com/larsoyd/costume-quest-modernization-patch/engine"
 )
 
-const usage = "usage: cq-widescreen locate|status|install|uninstall [--game-dir DIR] | config [--resolution WxH] [--refresh HZ] [--vsync on|off] [--windowed on|off] [--restore] [--options FILE]"
+const usage = "usage: cq-modernize locate|status|install|uninstall [--game-dir DIR] | config [--resolution WxH] [--refresh HZ] [--vsync on|off] [--windowed on|off] [--restore] [--options FILE]"
 
 func run(args []string, home string) (string, error) {
 	if len(args) < 1 {
@@ -50,7 +50,7 @@ func run(args []string, home string) (string, error) {
 		if err != nil {
 			return strings.Join(out, "\n"), fmt.Errorf("game=%q %w", game, err)
 		}
-		out = append(out, fmt.Sprintf("[cq-widescreen] game=%q %s", game, msg))
+		out = append(out, fmt.Sprintf("[cq-modernize] game=%q %s", game, msg))
 	}
 	return strings.Join(out, "\n"), nil
 }
@@ -109,7 +109,7 @@ func config(args []string, home string) (string, error) {
 			return "", err
 		}
 	}
-	return fmt.Sprintf("[cq-widescreen] options=%q resolution=%dx%d refresh=%d vsync=%t windowed=%t", *path, d.Width, d.Height, d.Refresh, d.VSync, d.Windowed), nil
+	return fmt.Sprintf("[cq-modernize] options=%q resolution=%dx%d refresh=%d vsync=%t windowed=%t", *path, d.Width, d.Height, d.Refresh, d.VSync, d.Windowed), nil
 }
 
 func main() {
@@ -124,6 +124,6 @@ func main() {
 			return
 		}
 	}
-	fmt.Fprintln(os.Stderr, "[cq-widescreen]", err)
+	fmt.Fprintln(os.Stderr, "[cq-modernize]", err)
 	os.Exit(1)
 }

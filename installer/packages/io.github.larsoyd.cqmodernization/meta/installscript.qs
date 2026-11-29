@@ -101,7 +101,7 @@ Component.prototype.createOperations = function()
     var hz = installer.value("Refresh", "");
     if (displayProblem(res, hz) != "")
         throw new Error(displayProblem(res, hz));
-    var tool = "@TargetDir@/cq-widescreen";
+    var tool = "@TargetDir@/cq-modernize";
     component.addOperation("Execute", "{0}", tool, "install", "--game-dir", dir,
         "UNDOEXECUTE", tool, "uninstall", "--game-dir", dir);
     if (res != "") {

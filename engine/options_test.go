@@ -61,7 +61,7 @@ func TestFirstWriteKeepsBackupAndRestoreBringsItBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if b, _ := os.ReadFile(path + ".cqwide-previous"); !bytes.Equal(b, original) {
+	if b, _ := os.ReadFile(path + ".cqmod-previous"); !bytes.Equal(b, original) {
 		t.Fatal("backup is not the settings from before the first change")
 	}
 	if err := RestoreDisplay(path); err != nil {
@@ -70,7 +70,7 @@ func TestFirstWriteKeepsBackupAndRestoreBringsItBack(t *testing.T) {
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, original) {
 		t.Fatal("restore did not bring back the original settings")
 	}
-	if _, err := os.Stat(path + ".cqwide-previous"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".cqmod-previous"); !os.IsNotExist(err) {
 		t.Fatal("backup left after restore")
 	}
 }

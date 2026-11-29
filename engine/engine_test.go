@@ -56,8 +56,8 @@ func newFixture(t *testing.T) *fixture {
 	dir := t.TempDir()
 	f := &fixture{home: filepath.Join(dir, "home")}
 	f.game = filepath.Join(f.home, ".local/share/Steam/steamapps/common/Costume Quest")
-	f.cq1 = newExe(t, "Costume Quest", "Cq.bin.x86", "Cq.bin.x86.cqwide-original")
-	f.cq2 = newExe(t, "CostumeQuest2", "Linux/Bin/Cq2", "Cq2.cqwide-original")
+	f.cq1 = newExe(t, "Costume Quest", "Cq.bin.x86", "Cq.bin.x86.cqmod-original")
+	f.cq2 = newExe(t, "CostumeQuest2", "Linux/Bin/Cq2", "Cq2.cqmod-original")
 	f.write(t, f.game, "Cq.bin.x86", f.cq1.original, 0o751)
 	return f
 }
@@ -88,11 +88,11 @@ func read(t *testing.T, path string) []byte {
 }
 
 func (f *fixture) exe() string    { return filepath.Join(f.game, "Cq.bin.x86") }
-func (f *fixture) backup() string { return filepath.Join(f.game, "Cq.bin.x86.cqwide-original") }
+func (f *fixture) backup() string { return filepath.Join(f.game, "Cq.bin.x86.cqmod-original") }
 
 func leftovers(t *testing.T, dir string) []string {
 	t.Helper()
-	m, _ := filepath.Glob(filepath.Join(dir, ".cqwide.*"))
+	m, _ := filepath.Glob(filepath.Join(dir, ".cqmod.*"))
 	return m
 }
 
@@ -166,7 +166,7 @@ func TestChangeTableThatDoesNotMatchIsRefused(t *testing.T) {
 
 func TestForeignBackupIsRefused(t *testing.T) {
 	f := newFixture(t)
-	f.write(t, f.game, "Cq.bin.x86.cqwide-original", []byte("not the game"), 0o644)
+	f.write(t, f.game, "Cq.bin.x86.cqmod-original", []byte("not the game"), 0o644)
 	_, err := Install(f.patches(), f.game)
 	wantRefused(t, err, "is not the original")
 	if !bytes.Equal(read(t, f.exe()), f.cq1.original) {
@@ -209,7 +209,7 @@ func TestUninstallWithDamagedBackupIsRefused(t *testing.T) {
 	if _, err := Install(f.patches(), f.game); err != nil {
 		t.Fatal(err)
 	}
-	f.write(t, f.game, "Cq.bin.x86.cqwide-original", []byte("damaged"), 0o644)
+	f.write(t, f.game, "Cq.bin.x86.cqmod-original", []byte("damaged"), 0o644)
 	_, err := Uninstall(f.patches(), f.game)
 	wantRefused(t, err, "does not match the original")
 	if !bytes.Equal(read(t, f.exe()), f.cq1.patched) {
@@ -244,7 +244,7 @@ func TestSubfolderExecutable(t *testing.T) {
 	if !bytes.Equal(read(t, filepath.Join(cq2, "Linux/Bin/Cq2")), f.cq2.patched) {
 		t.Fatal("subfolder executable not patched")
 	}
-	if !bytes.Equal(read(t, filepath.Join(cq2, "Linux/Bin/Cq2.cqwide-original")), f.cq2.original) {
+	if !bytes.Equal(read(t, filepath.Join(cq2, "Linux/Bin/Cq2.cqmod-original")), f.cq2.original) {
 		t.Fatal("backup not beside the subfolder executable")
 	}
 }

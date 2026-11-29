@@ -78,7 +78,7 @@ apply_changes() {
 
 replace_atomically() {
   local src=$1 dest=$2 tmp
-  tmp=$(mktemp "$(dirname "$dest")/.cqwide.XXXXXX")
+  tmp=$(mktemp "$(dirname "$dest")/.cqmod.XXXXXX")
   TMP_FILES+=("$tmp")
   cp "$src" "$tmp"
   chmod --reference="$dest" "$tmp"
