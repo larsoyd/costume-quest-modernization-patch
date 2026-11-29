@@ -127,7 +127,7 @@ cd costume-quest-modernization-patch
 ## Notes
 
 - Known issue: on wider resolutions you can see some things at the edges of the screen that are normally hidden, for example in cutscenes. This is an accepted regression.
-- As of Nov 2026 only 3440x1440 with 180Hz has been tested extensively, with unit tests for others. Testing and reports are welcome.
+- As of Nov 2026 only 3440x1440 with 180Hz has been tested extensively, with unit tests for others. The game has been stable on this resolution with few regressions, but testing and reports are welcome.
 
 ## Credits
 
