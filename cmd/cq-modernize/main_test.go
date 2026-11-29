@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,11 @@ func TestLocateWithoutSteamIsEmpty(t *testing.T) {
 func TestConfigShowsAndChangesSettings(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	dir := filepath.Join(home, ".local/share/doublefine/costumequest")
+	if runtime.GOOS == "windows" {
+		dir = filepath.Join(home, "AppData", "Roaming", "Doublefine", "CostumeQuest")
+	}
 	os.MkdirAll(dir, 0o755)
 	text := "GameOptions{Xres=3440;Yres=1440;Hz=179;VSync=1;Windowed=0;}"
 	head := []byte("FPFD\x00\x00\x00\x00\x00\x00\x00\x00")
@@ -57,6 +62,9 @@ func TestConfigShowsAndChangesSettings(t *testing.T) {
 }
 
 func TestConfigUsesTheProtonPrefixForTheWindowsBuild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("proton runs the windows build on linux only")
+	}
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", "")
 	steam := filepath.Join(home, ".local/share/Steam/steamapps")

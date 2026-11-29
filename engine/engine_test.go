@@ -244,7 +244,7 @@ func TestEarlierBuildIsUpgradedFromBackup(t *testing.T) {
 	if !bytes.Equal(read(t, f.backup()), f.cq1.original) {
 		t.Fatal("backup changed")
 	}
-	if st, _ := os.Stat(f.exe()); st.Mode().Perm() != 0o751 {
+	if st, _ := os.Stat(f.exe()); runtime.GOOS != "windows" && st.Mode().Perm() != 0o751 {
 		t.Fatalf("mode %o, want 751", st.Mode().Perm())
 	}
 }
@@ -455,7 +455,11 @@ func TestGrowthRefusals(t *testing.T) {
 
 func TestRegistrySteamRootIsSearched(t *testing.T) {
 	f := newFixture(t)
-	steam := filepath.Join(t.TempDir(), "Steam")
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	steam := filepath.Join(tmp, "Steam")
 	game := filepath.Join(steam, "steamapps", "common", "Costume Quest")
 	f.write(t, game, "Cq.bin.x86", f.cq1.original, 0o755)
 	os.Remove(f.exe())
