@@ -30,7 +30,7 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 - Costume Quest from Steam (app 115100, build 81338), the native **Linux** version.
 - A 64-bit Linux desktop.
 
-Costume Quest 2 and the Windows version are not supported yet.
+The Windows version is not supported yet.
 
 The fix only works with this executable, which the installer checks:
 
