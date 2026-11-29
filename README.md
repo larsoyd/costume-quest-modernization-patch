@@ -14,7 +14,7 @@
   <a href="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows (TODO)** that makes it play properly on modern systems. 
+The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows** that makes it play properly on modern systems. 
 
 The primary goal of the patch is to make the game run correctly and smoothly on modern screens. The patch achieves this by fixing the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440 with added tweaks of various elements so that the game works as expected on ultrawides. This includes extending the dimming behind the inventory screen, resizing the border around the battle screen and much morse. The patch also fixes the game's hard limit on 30 fps so it can run at your screen's high refresh rate.
 
@@ -27,17 +27,17 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 
 ## Requirements
 
-- Costume Quest from Steam (app 115100, build 81338), the native **Linux** version.
-- A 64-bit Linux desktop.
+- Costume Quest from Steam (app 115100, build 81338), either the native **Linux** version or the **Windows** version. The Windows version can also run on Linux through Proton.
+- A 64-bit Linux desktop or 64-bit Windows.
 
-The Windows version is not supported yet.
-
-The fix only works with this executable, which the installer checks:
+The fix only works with these executables, which the installer checks:
 
 | file | checksum |
 | --- | --- |
 | original `Cq.bin.x86` sha256 | `8a2067b258523b6496c4b8af8d99e82e6fb5fc097b56321f4274f5405e8c1a33` |
 | patched `Cq.bin.x86` sha256 | `c836cac77418673e8aa65ceb059579d079d0fa53b12e60052a590ac01e3d7078` |
+| original `Cq.exe` sha256 | `d9e1ee3e7e78ae80b85f51b941b4d27beb7a205312507452cc8718aeb2bb46cf` |
+| patched `Cq.exe` sha256 | `569e082e4bb3ac0e265796052b038bb3613fb3a610b4893b7eb82c0740f37754` |
 
 If the installer refuses your copy, verify the game files in Steam and try again. A game patched by an earlier release is updated in place from the backup.
 
@@ -47,11 +47,11 @@ The installers are on the [releases page](https://github.com/larsoyd/costume-que
 
 #### Linux
 
-Download `CostumeQuest-ModernizationPatch-1.1.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
+Download `CostumeQuest-ModernizationPatch-1.2.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
 ```sh
-chmod +x CostumeQuest-ModernizationPatch-1.1.0.run
-./CostumeQuest-ModernizationPatch-1.1.0.run
+chmod +x CostumeQuest-ModernizationPatch-1.2.0.run
+./CostumeQuest-ModernizationPatch-1.2.0.run
 ```
 
 It asks for two things:
@@ -61,8 +61,8 @@ It asks for two things:
 
 It puts a small tool and an uninstaller in `~/.local/share/costume-quest-modernization-patch`, then:
 
-1. Checks the checksum of `Cq.bin.x86`. It stops if the file is a version it doesn't know.
-2. Copies the original to `Cq.bin.x86.cqmod-original` and checks the copy.
+1. Checks the checksum of `Cq.bin.x86`, or `Cq.exe` when Steam runs the Windows version through Proton. It stops if the file is a version it doesn't know.
+2. Copies the original to `Cq.bin.x86.cqmod-original` (or `Cq.exe.cqmod-original`) and checks the copy.
 3. Builds the patched file next to the game, checks its checksum and moves it into place.
 4. Writes the resolution and refresh rate to the game's settings and keeps the previous ones.
 
@@ -76,9 +76,21 @@ cd CostumeQuest-ModernizationPatch
 
 It finds the game in your Steam libraries, including extra library folders and Flatpak Steam. Add `--game-dir` with the game folder if it finds more than one copy or none.
 
+#### Windows
+
+Download `CostumeQuest-ModernizationPatch-1.2.0.exe` and run it. It asks the same two questions and works the same way on `Cq.exe`, and puts the tool and its uninstaller in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`.
+
+For a terminal, `CostumeQuest-ModernizationPatch-windows.zip` has the same tool:
+
+```bat
+cq-modernize.exe install
+```
+
+It finds Steam through the registry and its library folders. Connect your controller before you start the game: the Windows version only looks for controllers when it starts.
+
 ## Resolution and refresh rate
 
-The game keeps its display settings in `~/.local/share/doublefine/costumequest/options.sav`. The config command shows or changes them without starting the game:
+The native Linux version keeps its display settings in `~/.local/share/doublefine/costumequest/options.sav`, the Windows version in `%APPDATA%\Doublefine\CostumeQuest\options.sav`, or under Proton in the game's prefix in `steamapps/compatdata/115100`. The config command finds the right one for the game it finds, and shows or changes the settings without starting the game:
 
 ```sh
 ./cq-modernize config
@@ -90,7 +102,7 @@ Use a refresh rate your screen offers at that resolution, as the game lists it. 
 
 ## Uninstall
 
-Run `~/.local/share/costume-quest-modernization-patch/uninstall-modernization-patch` and choose to remove everything. With the command line tool, run `./cq-modernize uninstall`, and `./cq-modernize config --restore` if you changed the settings with it.
+Run `~/.local/share/costume-quest-modernization-patch/uninstall-modernization-patch`, or on Windows `uninstall-modernization-patch.exe` in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`, and choose to remove everything. With the command line tool, run `./cq-modernize uninstall`, and `./cq-modernize config --restore` if you changed the settings with it.
 
 Either way the original executable and your previous settings come back. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
 
@@ -112,8 +124,9 @@ cd costume-quest-modernization-patch
 ## Troubleshooting
 
 - `refused: unknown executable`: the game is a different build, or something else has changed it. Verify the game files in Steam and try again.
-- `refused: no supported game found`: add `--game-dir` with the folder that contains `Cq.bin.x86`.
-- `refused: backup ... is not the original`: there is already a different file called `Cq.bin.x86.cqmod-original`. Move it somewhere else and run the installer again.
+- `refused: no supported game found`: add `--game-dir` with the folder that contains `Cq.bin.x86` or `Cq.exe`.
+- `refused: cannot write ..., close the game first`: the game is still running, or the file is read-only. Quit the game and try again.
+- `refused: backup ... is not the original`: there is already a different file called `Cq.bin.x86.cqmod-original` or `Cq.exe.cqmod-original`. Move it somewhere else and run the installer again.
 - The game starts at 1280x720: the saved resolution or refresh rate isn't offered by your screen. Pick one in the game's options or set it with `config`.
 
 ## Notes
