@@ -400,7 +400,7 @@ static uint32_t __attribute__((stdcall)) dev_draw_up(void *dev, uint32_t type, u
 
 static void *dev_vtable[0x80];
 static void *device[1] = {dev_vtable};
-static uint32_t gfx_holder[0x40];
+static uint32_t gfx_holder[0x80];
 
 static void win_in_game_session(void);
 
@@ -712,12 +712,15 @@ static uint32_t jmp_target(uint32_t site)
 }
 
 static int stair_mode, stair_calls;
+static void *stair_world;
+static float stair_dt;
 
 static void stub_player_step(uint8_t *ch, void *world, float dt)
 {
-	(void)world;
-	(void)dt;
+	stair_world = world, stair_dt = dt;
 	stair_calls++;
+	(*(uint32_t *)(ch + 0x0c))++;
+	(*(uint32_t *)(ch + 0xbc))++;
 	float wx = *(float *)(ch + 0x20), wz = *(float *)(ch + 0x28);
 	float *pos = (float *)(ch + 0x40);
 	float *gpos = (float *)(*(uint8_t **)(ch + 4) + 0x40);
@@ -864,6 +867,223 @@ static void test_cq1_high_fps(void)
 	expect("stair_30hz_passthrough",
 	       stair_calls == 1 && fabsf(*(float *)(ch + 0x40) - 0.21f) < 0.001f,
 	       "calls=%d x=%.4f", stair_calls, *(float *)(ch + 0x40));
+}
+
+// the windows player step takes the character in eax, the world in edi and pops dt
+void win_step_thunk(void);
+__asm__(".text\n"
+	"win_step_thunk:\n\t"
+	"pushl %ebp\n\t"
+	"movl %esp, %ebp\n\t"
+	"andl $-16, %esp\n\t"
+	"subl $4, %esp\n\t"
+	"pushl 8(%ebp)\n\t"
+	"pushl %edi\n\t"
+	"pushl %eax\n\t"
+	"call stub_player_step\n\t"
+	"movl %ebp, %esp\n\t"
+	"popl %ebp\n\t"
+	"ret $4\n");
+
+static uint32_t win_modes[14];
+
+// the applied mode is the second one, the pending first one runs at 50 Hz
+static void set_rate(int hz)
+{
+	win_modes[6] = 50;
+	win_modes[13] = (uint32_t)hz;
+	gfx_holder[0x164 / 4] = 2;
+	gfx_holder[0x168 / 4] = (uint32_t)win_modes;
+	gfx_holder[0x16c / 4] = 0;
+	gfx_holder[0x170 / 4] = 1;
+	gfx[8 / 4] = (uint32_t)gfx_holder;
+	*(uint32_t *)tg->gfx_ptr = (uint32_t)gfx;
+}
+
+static uint32_t bits(float f)
+{
+	uint32_t b;
+	memcpy(&b, &f, 4);
+	return b;
+}
+
+static float st0_helper(uint32_t fn)
+{
+	float got;
+	__asm__ volatile("call *%1\n\tfstps %0" : "=m"(got) : "r"(fn) : "eax", "ecx", "edx", "memory", "cc");
+	return got;
+}
+
+// counter helpers bump edi+off, then the original branch means count > n
+static int tick_over(uint32_t fn, uint8_t *obj, int off, uint32_t start, int add_esi, int sign)
+{
+	uint32_t fl, sentinel = 0x5eed;
+	*(uint32_t *)(obj + off) = start;
+	if (add_esi)
+		__asm__ volatile("call *%2\n\tpushfl\n\tpopl %0" : "=r"(fl), "+c"(sentinel) : "r"(fn), "D"(obj), "S"(1) : "eax", "edx", "memory", "cc");
+	else
+		__asm__ volatile("call *%2\n\tpushfl\n\tpopl %0" : "=r"(fl), "+c"(sentinel) : "r"(fn), "D"(obj) : "eax", "edx", "memory", "cc");
+	if (sentinel != 0x5eed || *(uint32_t *)(obj + off) != start + 1)
+		return -1;
+	return sign ? (((fl >> 7) & 1) == ((fl >> 11) & 1)) : !(fl & 1);
+}
+
+static void test_win_high_fps(void)
+{
+	if (!tg->pe)
+		return;
+	static const int rates[] = {30, 60, 75, 120, 144, 165, 180, 240};
+	uint32_t apply = call_target(0x005d318d + delta), check = call_target(0x005d1ec0 + delta);
+	static uint8_t w[0xb00];
+	for (unsigned i = 0; i < sizeof rates / sizeof *rates; i++) {
+		int r = rates[i];
+		char name[64];
+		set_rate(r);
+		for (int fast = 0; fast < 2; fast++) {
+			memset(w, 0, sizeof w);
+			*(float *)(w + 0xa50) = fast ? 2.0f : 1.0f;
+			*(float *)(w + 0xa54) = fast ? 2.0f : 1.0f;
+			w[0xa58] = 1;
+			uint32_t keep = 0x1234;
+			__asm__ volatile("call *%1" : "+S"(keep) : "r"(apply), "a"(w) : "ecx", "edx", "memory", "cc");
+			float ts = *(float *)(w + 0xa50);
+			float step = *(float *)(w + 0xa40), freq = *(float *)(w + 0xa44);
+			float want_step = ts * (1.0f / r), want_freq = r / ts;
+			uint32_t ticks = *(uint32_t *)(w + 0xa38), want_ticks = (fast ? 8 : 2) * (r / 30);
+			int ok = bits(step) == bits(want_step) && bits(freq) == bits(want_freq) && ticks == want_ticks &&
+				 w[0xa58] == 0 && *(float *)(w + 0xa48) == ts * ts && keep == 0x1234;
+			if (r == 30)
+				ok = ok && bits(step) == bits(ts * 0x1.111112p-5f) && bits(freq) == bits(30.0f / ts);
+			snprintf(name, sizeof name, "win_rate_apply_%dhz%s", r, fast ? "_fast" : "");
+			expect(name, ok, "step=%.7f/%.7f freq=%.3f/%.3f ticks=%u/%u flag=%d", step, want_step, freq, want_freq,
+			       ticks, want_ticks, w[0xa58]);
+		}
+		memset(w, 0, sizeof w);
+		*(float *)(w + 0xa50) = 1.0f;
+		*(float *)(w + 0xa44) = 30.0f;
+		*(float *)(w + 0xa40) = 0.25f;
+		float x0;
+		uint8_t *ecx_out;
+		__asm__ volatile("call *%2\n\tmovss %%xmm0, %0" : "=m"(x0), "=c"(ecx_out) : "r"(check), "1"(w) : "eax", "edx", "xmm0", "xmm1", "xmm2", "memory", "cc");
+		snprintf(name, sizeof name, "win_rate_check_%dhz", r);
+		expect(name, w[0xa58] == (r != 30) && x0 == 0.25f && ecx_out == w, "flag=%d xmm0=%g ecx_kept=%d", w[0xa58], x0, ecx_out == w);
+
+		float want_dt = 1.0f / r;
+		static const uint32_t dt_sites[3] = {0x007407a9, 0x006e1f6d, 0x006e2097};
+		static const char *dt_names[3] = {"bullet", "gamepad", "movie"};
+		for (int k = 0; k < 3; k++) {
+			float got = st0_helper(call_target(dt_sites[k] + delta));
+			snprintf(name, sizeof name, "win_dt_%s_%dhz", dt_names[k], r);
+			expect(name, bits(got) == bits(want_dt), "got=%.8f want=%.8f", got, want_dt);
+		}
+		float timer = 0.5f, timer_want = 0.5f + want_dt;
+		uint32_t keep_all = 0xabcd;
+		__asm__ volatile("movss %0, %%xmm0\n\tcall *%2\n\tmovss %%xmm0, %0"
+				 : "+m"(timer), "+a"(keep_all) : "r"(call_target(0x006e1f3d + delta)) : "ecx", "edx", "xmm0", "memory", "cc");
+		snprintf(name, sizeof name, "win_dt_flash_timer_%dhz", r);
+		expect(name, bits(timer) == bits(timer_want) && keep_all == 0xabcd, "got=%.8f want=%.8f", timer, timer_want);
+
+		float loco = st0_helper(call_target(0x0043bbb0 + delta)), loco_want = r == 30 ? 8.0f : 8.0f * r / 30;
+		snprintf(name, sizeof name, "win_loco_ticks_%dhz", r);
+		expect(name, fabsf(loco - loco_want) < 1e-4f && (r != 30 || loco == 8.0f), "got=%.5f want=%.5f", loco, loco_want);
+
+		float m, keep4[4] = {1, 2, 3, 4}, out4[4];
+		uint32_t keep_ax = 0x1101, keep_dx = 0x2202;
+		__asm__ volatile("movups %3, %%xmm1\n\tmovaps %%xmm1, %%xmm2\n\tmovaps %%xmm1, %%xmm3\n\tmovaps %%xmm1, %%xmm4\n\t"
+				 "call *%4\n\tmovss %%xmm0, %0\n\taddps %%xmm2, %%xmm1\n\taddps %%xmm3, %%xmm1\n\taddps %%xmm4, %%xmm1\n\tmovups %%xmm1, %1"
+				 : "=m"(m), "=m"(out4), "+a"(keep_ax), "+m"(keep4) : "r"(call_target(0x00749b74 + delta)), "d"(keep_dx)
+				 : "ecx", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "memory", "cc");
+		uint32_t f0, f1;
+		__asm__ volatile("stc\n\tpushfl\n\tpopl %0\n\tstc\n\tcall *%2\n\tpushfl\n\tpopl %1"
+				 : "=&r"(f0), "=&r"(f1) : "r"(call_target(0x00749b74 + delta)) : "eax", "ecx", "edx", "xmm0", "memory", "cc");
+		float m_want = 6.25e-6f * (30.0f / r) * (30.0f / r);
+		snprintf(name, sizeof name, "win_min_step_%dhz", r);
+		expect(name, fabsf(m - m_want) < m_want * 1e-3f && (r != 30 || bits(m) == bits(6.25e-6f)) && keep_ax == 0x1101 && f0 == f1 &&
+		       out4[0] == 4 && out4[3] == 16, "got=%.4g want=%.4g ax=0x%x xmm=%g,%g", m, m_want, keep_ax, out4[0], out4[3]);
+
+		uint8_t obj[0x100] = {0};
+		struct { uint32_t site; int off, n, esi, sign; const char *name; } ticks[4] = {
+			{0x00674521, 0x74, 4, 0, 0, "path_tick4"}, {0x006745cf, 0x78, 14, 0, 1, "path_tick14"},
+			{0x005a8c6c, 0x14, 2, 1, 0, "fall_tick2_a"}, {0x005a8bfd, 0x14, 2, 1, 0, "fall_tick2_b"},
+		};
+		for (int k = 0; k < 4; k++) {
+			uint32_t fn = call_target(ticks[k].site + delta), n = ticks[k].n * r / 30;
+			int under = tick_over(fn, obj, ticks[k].off, n - 1, ticks[k].esi, ticks[k].sign);
+			int over = tick_over(fn, obj, ticks[k].off, n, ticks[k].esi, ticks[k].sign);
+			snprintf(name, sizeof name, "win_%s_%dhz", ticks[k].name, r);
+			expect(name, under == 0 && over == 1, "limit=%u at_limit_over=%d past_limit_over=%d", n, under, over);
+		}
+
+		uint32_t counter = 0, *cp = &counter;
+		__asm__ volatile("call *%1" : "+a"(cp) : "r"(call_target(0x0059a32a + delta)) : "ecx", "edx", "memory", "cc");
+		snprintf(name, sizeof name, "win_conav_tick_%dhz", r);
+		expect(name, counter == (uint32_t)r && cp == &counter, "got=%u", counter);
+
+		uint32_t due_fn = call_target(0x0060fe2f + delta);
+		int due = 0;
+		for (uint32_t tick = 1; tick <= 13; tick++) {
+			uint32_t fl, ce = 0x77;
+			*(uint32_t *)(w + 0xa2c) = tick;
+			__asm__ volatile("call *%2\n\tpushfl\n\tpopl %0" : "=r"(fl), "+c"(ce) : "r"(due_fn), "d"(w) : "eax", "memory", "cc");
+			due += ((fl >> 6) & 1) && ce == 0x77;
+		}
+		int due_want = 0;
+		for (int tick = 2; tick <= 13; tick++)
+			due_want += tick % (r / 30) == 0;
+		snprintf(name, sizeof name, "win_trigger_due_%dhz", r);
+		expect(name, due == due_want, "due=%d want=%d of ticks 1..13", due, due_want);
+	}
+
+	static const int clamp[4][2] = {{24, 30}, {360, 240}, {0, 30}, {220, 220}};
+	for (int k = 0; k < 4; k++) {
+		set_rate(clamp[k][0]);
+		float got = st0_helper(call_target(0x007407a9 + delta));
+		char name[64];
+		snprintf(name, sizeof name, "win_rate_clamp_%dhz", clamp[k][0]);
+		expect(name, bits(got) == bits(1.0f / clamp[k][1]), "got=%.6f want=%.6f", got, 1.0f / clamp[k][1]);
+	}
+	gfx_holder[0x170 / 4] = 2;
+	float none = st0_helper(call_target(0x007407a9 + delta));
+	expect("win_rate_bad_mode_index", bits(none) == bits(1.0f / 30), "got=%.6f", none);
+
+	set_rate(180);
+	uint8_t *step = (uint8_t *)(0x00749a70 + delta);
+	int32_t rel = (int32_t)((uint32_t)win_step_thunk - (uint32_t)(step + 5));
+	step[0] = 0xe9;
+	memcpy(step + 1, &rel, 4);
+	uint32_t stair_fn = call_target(0x007436fe + delta);
+	static const struct { int mode; float wx, wz, dt; int calls; float x, y, z, tol; const char *name; } st[4] = {
+		{1, 0.035f, 0, 1.0f / 180, 2, -11.965f, 3.020f, 27.0f, 0.002f, "win_stair_90deg_smooth_180hz"},
+		{2, 0.025f, 0.025f, 1.0f / 180, 2, -11.975f, 3.020f, 27.025f, 0.002f, "win_stair_45deg_smooth_180hz"},
+		{3, 0.035f, 0, 1.0f / 180, 2, -11.999f, 2.9f, 27.0f, 0.0005f, "win_stair_flat_wall_blocked"},
+		{0, 0.21f, 0, 1.0f / 30, 1, -11.79f, 2.9f, 27.0f, 0.001f, "win_stair_30hz_passthrough"},
+	};
+	for (int k = 0; k < 4; k++) {
+		uint8_t ch[0x100] = {0}, ghost[0x80] = {0};
+		*(void **)(ch + 4) = ghost;
+		*(float *)(ch + 0x40) = -12.0f, *(float *)(ch + 0x44) = 2.9f, *(float *)(ch + 0x48) = 27.0f;
+		memcpy(ghost + 0x40, ch + 0x40, 12);
+		*(float *)(ch + 0x20) = st[k].wx, *(float *)(ch + 0x28) = st[k].wz;
+		stair_mode = st[k].mode, stair_calls = 0;
+		float dt = st[k].dt;
+		uint32_t keep = 0x600d, world = 0x3000, sp0, sp1;
+		void *chp = ch;
+		stair_world = NULL, stair_dt = 0;
+		__asm__ volatile("movl %%esp, %2\n\tpushl %5\n\tcall *%4\n\tmovl %%esp, %3"
+				 : "+a"(chp), "+S"(keep), "=m"(sp0), "=m"(sp1) : "r"(stair_fn), "m"(dt), "D"(world) : "ecx", "edx", "memory", "cc");
+		float *p = (float *)(ch + 0x40);
+		// every path leaves the state of exactly one step behind
+		uint32_t want_count = 1;
+		int ok = stair_calls == st[k].calls && fabsf(p[0] - st[k].x) < st[k].tol && fabsf(p[1] - st[k].y) < st[k].tol &&
+			 fabsf(p[2] - st[k].z) < st[k].tol && keep == 0x600d && sp0 == sp1 && stair_world == (void *)world &&
+			 *(uint32_t *)(ch + 0x0c) == want_count && *(uint32_t *)(ch + 0xbc) == want_count;
+		if (k < 2)
+			ok = ok && stair_dt == dt;
+		expect(st[k].name, ok, "calls=%d x=%.4f y=%.4f z=%.4f esi_kept=%d stack=%d world=%p dt=%.5f counts=%u,%u", stair_calls,
+		       p[0], p[1], p[2], keep == 0x600d, (int)(sp1 - sp0), stair_world, stair_dt, *(uint32_t *)(ch + 0x0c),
+		       *(uint32_t *)(ch + 0xbc));
+	}
+	set_rate(30);
 }
 
 static void test_min_step(void)
@@ -1157,6 +1377,7 @@ int main(int argc, char **argv)
 	test_menu_bars(call_target(tg->flash));
 	running = "high_fps";
 	test_cq1_high_fps();
+	test_win_high_fps();
 	test_min_step();
 	running = "warmup_clamp";
 	test_warmup_clamp();

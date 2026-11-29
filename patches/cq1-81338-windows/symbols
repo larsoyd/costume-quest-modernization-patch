@@ -9,3 +9,9 @@ stage_width 0x0096e11c
 sessions 0x00a8fc98
 active_session 0x0054f650
 local_player_hud 0x005802a0
+one_30 0x0096c0b0
+thirty 0x0096db14
+eight 0x0096e114
+above_one 0x009ab464
+min_step_30 0x009ab784
+player_step 0x00749a70

@@ -37,6 +37,73 @@
 	# jb 0x004fe429
 	.byte	0x72, 0x03
 
+	.section .rate_scale,"ax"
+	call	apply_rate
+	ret
+	.fill	130, 1, 0xcc
+
+	.section .rate_check,"ax"
+	call	rate_check
+	.fill	3, 1, 0x90
+
+	.section .bullet_step,"ax"
+	call	rate_dt
+	nop
+
+	.section .flash_timer,"ax"
+	call	flash_timer
+	.fill	3, 1, 0x90
+
+	.section .flash_pad,"ax"
+	call	rate_dt
+	nop
+
+	.section .flash_movie,"ax"
+	call	rate_dt
+	nop
+
+	.section .path_tick4,"ax"
+	call	path_tick4
+	nop
+	nop
+
+	.section .path_tick14,"ax"
+	call	path_tick14
+	nop
+	nop
+
+	.section .conav_tick30,"ax"
+	call	conav_tick30
+	nop
+
+	.section .fall_tick2_a,"ax"
+	call	fall_tick2
+	nop
+	nop
+
+	.section .fall_tick2_b,"ax"
+	call	fall_tick2
+	nop
+	nop
+
+	.section .loco_ticks,"ax"
+	call	loco_ticks
+	nop
+
+	.section .step_min,"ax"
+	call	min_step_sq
+	.fill	3, 1, 0x90
+
+	.section .step_retry,"ax"
+	call	stair_step
+
+	.section .trigger_tick,"ax"
+	call	trigger_due
+	# jnz 0x0060fe41
+	.byte	0x75, 0x0b
+	nop
+	nop
+
 	.section .cqmod,"ax"
 # eax gets the centred 16:9 frame left offset, edx its width, zf when none
 frame_left:
@@ -403,3 +470,398 @@ bar_stages:
 	.long	0, 1, 2, 0, 2, 0, 0, 4, 2, 0, 5, 0, 1, 1, 1, 1, 4, 1
 bar_corners:
 	.byte	0, 1, 2, 1, 3, 2
+
+# refresh rate of the current display mode, 30 to 240, else 30
+cur_rate:
+	mov	eax, ds:gfx
+	test	eax, eax
+	jz	9f
+	mov	eax, [eax+8]
+	test	eax, eax
+	jz	9f
+	mov	ecx, [eax+0x170]
+	cmp	ecx, [eax+0x164]
+	jae	9f
+	mov	edx, [eax+0x168]
+	imul	ecx, ecx, 0x1c
+	mov	eax, [edx+ecx+0x18]
+	cmp	eax, 30
+	jl	9f
+	cmp	eax, 240
+	jle	8f
+	mov	eax, 240
+8:
+	ret
+9:
+	mov	eax, 30
+	ret
+
+# world in eax steps at the display rate, the 30 Hz constants stay at 30 Hz
+apply_rate:
+	push	ebx
+	mov	ebx, eax
+	call	cur_rate
+	cvtsi2ss	xmm1, eax
+	movss	xmm0, dword ptr ds:one
+	divss	xmm0, xmm1
+	movss	xmm2, [ebx+0xa50]
+	mulss	xmm0, xmm2
+	movss	[ebx+0xa40], xmm0
+	divss	xmm1, xmm2
+	movss	[ebx+0xa44], xmm1
+	movss	xmm0, [ebx+0xa54]
+	mov	ecx, 2
+	comiss	xmm0, dword ptr ds:above_one
+	jbe	1f
+	mov	ecx, 8
+1:
+	mulss	xmm0, xmm2
+	movss	[ebx+0xa48], xmm0
+	mov	byte ptr [ebx+0xa58], 0
+	xor	edx, edx
+	push	ecx
+	mov	ecx, 30
+	div	ecx
+	pop	ecx
+	imul	ecx, eax
+	mov	[ebx+0xa38], ecx
+	pop	ebx
+	ret
+
+# flag a rate change so the world in ecx picks up the new display mode
+rate_check:
+	push	ecx
+	call	cur_rate
+	pop	ecx
+	push	eax
+	fild	dword ptr [esp]
+	pop	eax
+	fdiv	dword ptr [ecx+0xa50]
+	fsub	dword ptr [ecx+0xa44]
+	fabs
+	fld	dword ptr ds:half
+	fcomip	st, st(1)
+	fstp	st(0)
+	ja	1f
+	mov	byte ptr [ecx+0xa58], 1
+1:
+	movss	xmm0, [ecx+0xa40]
+	ret
+
+# st0 gets one display frame in seconds, every register and flag kept
+rate_dt:
+	pushfd
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	cmp	eax, 30
+	jne	1f
+	fld	dword ptr ds:one_30
+	jmp	2f
+1:
+	push	eax
+	fld1
+	fidiv	dword ptr [esp]
+	pop	eax
+2:
+	pop	edx
+	pop	ecx
+	pop	eax
+	popfd
+	ret
+
+flash_timer:
+	sub	esp, 4
+	call	rate_dt
+	fstp	dword ptr [esp]
+	addss	xmm0, [esp]
+	add	esp, 4
+	ret
+
+# steps under 2.5 mm per 30 Hz tick are dropped, keep that speed at any rate
+min_step_sq:
+	pushfd
+	push	eax
+	push	ecx
+	push	edx
+	sub	esp, 4
+	call	cur_rate
+	movss	xmm0, dword ptr ds:min_step_30
+	cmp	eax, 30
+	je	1f
+	call	rate_dt
+	fmul	st, st(0)
+	fmul	dword ptr ds:min_step_k
+	fstp	dword ptr [esp]
+	movss	xmm0, [esp]
+1:
+	add	esp, 4
+	pop	edx
+	pop	ecx
+	pop	eax
+	popfd
+	ret
+
+loco_ticks:
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	fld	dword ptr ds:eight
+	cmp	eax, 30
+	je	1f
+	push	eax
+	fimul	dword ptr [esp]
+	fdiv	dword ptr ds:thirty
+	pop	eax
+1:
+	pop	edx
+	pop	ecx
+	pop	eax
+	ret
+
+# ecx becomes ecx * rate / 30, so tick timeouts keep their wall-clock length
+scale_ecx:
+	push	eax
+	push	edx
+	push	ecx
+	call	cur_rate
+	pop	ecx
+	imul	eax, ecx
+	xor	edx, edx
+	mov	ecx, 30
+	div	ecx
+	mov	ecx, eax
+	pop	edx
+	pop	eax
+	ret
+
+# the original tests count >= n + 1, so compare with the scaled n + 1
+path_tick4:
+	push	ecx
+	mov	ecx, 4
+	call	scale_ecx
+	inc	ecx
+	inc	dword ptr [edi+0x74]
+	cmp	[edi+0x74], ecx
+	pop	ecx
+	ret
+
+path_tick14:
+	push	ecx
+	mov	ecx, 14
+	call	scale_ecx
+	inc	ecx
+	inc	dword ptr [edi+0x78]
+	cmp	[edi+0x78], ecx
+	pop	ecx
+	ret
+
+fall_tick2:
+	push	ecx
+	mov	ecx, 2
+	call	scale_ecx
+	inc	ecx
+	add	[edi+0x14], esi
+	cmp	[edi+0x14], ecx
+	pop	ecx
+	ret
+
+conav_tick30:
+	push	eax
+	push	ecx
+	push	edx
+	call	cur_rate
+	mov	ecx, [esp+8]
+	mov	[ecx], eax
+	pop	edx
+	pop	ecx
+	pop	eax
+	ret
+
+# player trigger volumes sample overlaps at 30 Hz like the original game
+trigger_due:
+	push	eax
+	push	ecx
+	push	edx
+	cmp	dword ptr [edx+0xa2c], 1
+	jbe	1f
+	call	cur_rate
+	xor	edx, edx
+	mov	ecx, 30
+	div	ecx
+	mov	ecx, eax
+	mov	eax, [esp]
+	mov	eax, [eax+0xa2c]
+	xor	edx, edx
+	div	ecx
+	test	edx, edx
+	jmp	2f
+1:
+	or	ecx, 1
+2:
+	pop	edx
+	pop	ecx
+	pop	eax
+	ret
+
+# smooth per-frame stair climb when a short step is pushed back by a step bevel
+	.set	F, 0x190
+	.set	DT, F+24
+stair_step:
+	fld	dword ptr ds:one_30
+	fdiv	dword ptr [esp+4]
+	fld	dword ptr ds:min_ratio
+	fcomip	st, st(1)
+	jb	1f
+	fstp	st(0)
+	jmp	player_step
+1:
+	push	esi
+	push	edi
+	push	ebx
+	push	ebp
+	sub	esp, F
+	fstp	dword ptr [esp+0x178]
+	mov	ebx, eax
+	mov	ebp, edi
+	lea	edi, [esp+0x10]
+	call	snap_save
+	call	one_step
+	fld	dword ptr [ebx+0x20]
+	fmul	st, st(0)
+	fld	dword ptr [ebx+0x28]
+	fmul	st, st(0)
+	faddp	st(1), st
+	fst	dword ptr [esp+0x17c]
+	fld	dword ptr ds:min_walk_sq
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	9f
+	call	fwd_dot
+	fld	dword ptr [esp+0x17c]
+	fmul	dword ptr ds:half
+	fcomip	st, st(1)
+	fstp	st(0)
+	jbe	9f
+	lea	edi, [esp+0xc4]
+	call	snap_save
+	lea	esi, [esp+0x10]
+	call	snap_load
+	fld	dword ptr [esp+0x178]
+	fld	dword ptr [ebx+0x20]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x20]
+	fld	dword ptr [ebx+0x24]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x24]
+	fld	dword ptr [ebx+0x28]
+	fmul	st, st(1)
+	fstp	dword ptr [ebx+0x28]
+	fstp	st(0)
+	call	one_step
+	lea	esi, [esp+0x24]
+	lea	edi, [ebx+0x20]
+	mov	ecx, 3
+	rep	movsd
+	fld	dword ptr [ebx+0x44]
+	fsub	dword ptr [esp+0x48]
+	fld	dword ptr ds:min_climb_y
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	8f
+	call	fwd_dot
+	fld	dword ptr [esp+0x17c]
+	fmul	dword ptr ds:half
+	fmul	dword ptr [esp+0x178]
+	fcomip	st, st(1)
+	fstp	st(0)
+	jae	8f
+	# keep the collision-free tread height while advancing xz by 1 / ratio
+	fld1
+	fdiv	dword ptr [esp+0x178]
+	mov	edx, [ebx+4]
+	fld	dword ptr [ebx+0x40]
+	fsub	dword ptr [esp+0x44]
+	fmul	st, st(1)
+	fadd	dword ptr [esp+0x44]
+	fst	dword ptr [ebx+0x40]
+	fstp	dword ptr [edx+0x40]
+	mov	eax, [ebx+0x44]
+	mov	[edx+0x44], eax
+	fld	dword ptr [ebx+0x48]
+	fsub	dword ptr [esp+0x4c]
+	fmul	st, st(1)
+	fadd	dword ptr [esp+0x4c]
+	fst	dword ptr [ebx+0x48]
+	fstp	dword ptr [edx+0x48]
+	fstp	st(0)
+	jmp	9f
+8:
+	lea	esi, [esp+0xc4]
+	call	snap_load
+9:
+	add	esp, F
+	pop	ebp
+	pop	ebx
+	pop	edi
+	pop	esi
+	ret	4
+
+one_step:
+	push	dword ptr [esp+DT]
+	mov	eax, ebx
+	mov	edi, ebp
+	call	player_step
+	ret
+
+# signed horizontal progress along walk direction, in st0
+fwd_dot:
+	fld	dword ptr [ebx+0x40]
+	fsub	dword ptr [esp+0x48]
+	fmul	dword ptr [ebx+0x20]
+	fld	dword ptr [ebx+0x48]
+	fsub	dword ptr [esp+0x50]
+	fmul	dword ptr [ebx+0x28]
+	faddp	st(1), st
+	ret
+
+# character state without its contact array, then the body position
+snap_save:
+	lea	esi, [ebx+0xc]
+	mov	ecx, 26
+	rep	movsd
+	lea	esi, [ebx+0x84]
+	mov	ecx, 15
+	rep	movsd
+	mov	esi, [ebx+4]
+	add	esi, 0x40
+	mov	ecx, 4
+	rep	movsd
+	ret
+
+snap_load:
+	lea	edi, [ebx+0xc]
+	mov	ecx, 26
+	rep	movsd
+	lea	edi, [ebx+0x84]
+	mov	ecx, 15
+	rep	movsd
+	mov	edi, [ebx+4]
+	add	edi, 0x40
+	mov	ecx, 4
+	rep	movsd
+	ret
+
+	.balign	4
+one:
+	.float	1.0
+min_step_k:
+	.float	0.005625
+min_ratio:
+	.float	1.5
+min_walk_sq:
+	.float	1e-10
+min_climb_y:
+	.float	0.025
