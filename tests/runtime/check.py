@@ -181,6 +181,7 @@ def main():
     ap.add_argument("height", type=int)
     ap.add_argument("--reference", help="vanilla 16:9 capture at the same height")
     ap.add_argument("--identical", help="capture that must match exactly, for 16:9 runs")
+    ap.add_argument("--windows", action="store_true", help="a capture of the Windows build, which has no SDL")
     args = ap.parse_args()
     if not os.path.exists(os.path.join(args.run, "probe.log")):
         report("capture", False, reason=f"no probe log in {args.run}")
@@ -190,7 +191,8 @@ def main():
     check_bars(args.run, args.width, args.height)
     check_mouse(args.run, args.width, args.height)
     check_battle_bars(args.run, args.width, args.height)
-    check_sdl(args.run)
+    if not args.windows:
+        check_sdl(args.run)
     check_pad(args.run, args.width, args.height)
     if args.reference:
         check_pair(args.reference, args.run, args.height)

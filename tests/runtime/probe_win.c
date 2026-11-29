@@ -599,7 +599,7 @@ static void check_storage_import(void)
 #define PLAYER_CAMERA_FN 0x005a1f10
 #define COMPONENT_FN 0x00585170
 #define CUTSCENE_FN 0x005ae400
-#define LUA_STATE 0x00a8f8e8
+#define APP_ROOT 0x00a8fcb0
 #define LUA_LOADSTRING 0x00756920
 #define LUA_PCALL 0x00755ba0
 #define LUA_TOLSTRING 0x00755250
@@ -662,13 +662,11 @@ static void sim_state(void)
 	void *cam = player_camera();
 	if (!cam)
 		return;
-	float *s = &AT(cam, 0x130, float), *si = &AT(cam, 0x170, float);
-	char extra[256];
-	int off = 0;
-	for (int o = 0x90; o <= 0xf0; o += 0x10)
-		off += snprintf(extra + off, sizeof extra - off, " m%x=%.5f,%.5f", o, AT(cam, o, float), AT(cam, o + 0x14, float));
-	plog("[camera] n=%ld w=%d h=%d fov=%.4f sim_m00=%.5f sim_m11=%.5f sim_inv_m00=%.5f%s", frames, AT(cam, 0x84, int),
-	     AT(cam, 0x88, int), AT(cam, 0x80, float), s[0], s[5], si[0], extra);
+	float *m = &AT(cam, 0xb0, float), *s = &AT(cam, 0x130, float), *si = &AT(cam, 0x170, float);
+	if (m[15] != 0.0f)
+		return;
+	plog("[camera] n=%ld w=%d h=%d fov=%.4f m00=%.5f m11=%.5f sim_m00=%.5f sim_m11=%.5f sim_inv_m00=%.5f", frames,
+	     AT(cam, 0x84, int), AT(cam, 0x88, int), AT(cam, 0x80, float), m[0], m[5], s[0], s[5], si[0]);
 }
 
 typedef int(__cdecl *lua_loadstring_fn)(void *, const char *);
@@ -678,7 +676,7 @@ typedef void(__cdecl *lua_settop_fn)(void *, int);
 
 static int lua_exec(const char *code, char *res, size_t res_sz)
 {
-	void *L = *(void **)LUA_STATE;
+	void *app = *(void **)APP_ROOT, *L = app ? AT(app, 0x48, void *) : NULL;
 	if (!L)
 		return snprintf(res, res_sz, "no lua state"), -1;
 	int rc = ((lua_loadstring_fn)LUA_LOADSTRING)(L, code);
@@ -792,8 +790,10 @@ static HWND game_window(void)
 	}) : NULL;
 }
 
-static void send_key(int vk, int down)
+static void send_key(int sym, int down)
 {
+	static const int arrows[4] = {VK_RIGHT, VK_LEFT, VK_DOWN, VK_UP};
+	int vk = sym >= 'a' && sym <= 'z' ? sym - 32 : sym >= 0x4000004f && sym <= 0x40000052 ? arrows[sym - 0x4000004f] : sym;
 	INPUT in = {.type = INPUT_KEYBOARD};
 	in.ki.wVk = vk;
 	in.ki.wScan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
@@ -993,6 +993,8 @@ static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *a, const R
 	last_dt_ms = frames ? (t - last) * 1000 : 0;
 	last = t;
 	frames++;
+	if (frames == 1)
+		plog("[thread] present=%lu", GetCurrentThreadId());
 	if (frames % 30 == 0 || frames < 3)
 		plog("[frame] n=%ld t=%.6f dt_ms=%.3f", frames, t - t0, last_dt_ms);
 	sim_state();
@@ -1095,6 +1097,10 @@ static void setup_hooks(void)
 		plog("[probe] bare=1");
 		return;
 	}
+	uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+	plog("[probe] image_base=0x%08x", (unsigned)base);
+	if (base != 0x400000)
+		refuse("game image moved, the probe reads fixed addresses");
 	vpad_enabled = GetEnvironmentVariableA("CQ_PROBE_VPAD", v, sizeof v) && v[0] != '0';
 	vpad_attached = vpad_enabled && v[0] != '2';
 	real_create9 = patch_import("d3d9.dll", "Direct3DCreate9", 0, (void *)hook_create9);
@@ -1141,7 +1147,12 @@ API int SteamAPI_Init(void)
 }
 
 API void SteamAPI_Shutdown(void) { plog("[steam] shutdown"); }
-API void SteamAPI_RunCallbacks(void) {}
+API void SteamAPI_RunCallbacks(void)
+{
+	static int seen;
+	if (!seen++)
+		plog("[thread] callbacks=%lu", GetCurrentThreadId());
+}
 API void SteamAPI_RegisterCallback(void *cb, int id) { plog("[steam] register_callback id=%d cb=%p", id, cb); }
 API void SteamAPI_UnregisterCallback(void *cb) { (void)cb; }
 API void SteamAPI_WriteMiniDump(uint32_t code, void *info, uint32_t build) { (void)code, (void)info, (void)build; }
