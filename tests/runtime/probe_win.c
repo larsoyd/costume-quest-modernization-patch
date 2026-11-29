@@ -972,6 +972,12 @@ static void rpc_status(char *buf, size_t sz)
 	off += snprintf(buf + off, sz - off, " b_state=%d b_mg=%d b_timer=%.3f b_dur=%.3f b_ok=%u b_fail=%u",
 			*(int *)0x00a8f8c0, *(int *)0x00a269d4, *(float *)0x00a8f8c4, *(float *)0x00a8f8c8,
 			*(uint8_t *)0x00a8f8d0, *(uint8_t *)0x00a8f8d1);
+	void *sm = *(void **)0x00a8fc98, *sess = NULL, *rules = NULL;
+	if (sm)
+		__asm__ volatile("call *%1" : "=a"(sess) : "r"(0x0054f650), "0"(sm) : "ecx", "edx", "memory", "cc");
+	rules = sess ? AT(sess, 0x14, void *) : NULL;
+	int paused = rules && (AT(rules, 0x154, void *) || AT(rules, 0x158, void *));
+	off += snprintf(buf + off, sz - off, " paused=%d", paused);
 	off += vg_status(buf + off, sz - off);
 	off += pad_status(buf + off, sz - off);
 	snprintf(buf + off, sz - off, " in_world=%d cutscene=%d vpad=%d\n", in_world, cutscene_playing(), vpad_attached);
@@ -1029,13 +1035,20 @@ static int rpc_run(const char *line, char *reply, size_t sz)
 	return 1;
 }
 
-static void rpc_frame(void)
+// grabs need the frame before it is presented, everything else runs between frames
+// in the main loop where game scripts may load, like the linux event pump
+static void rpc_frame(int in_present)
 {
-	if (!rpc_pending)
+	static int busy;
+	// a command can make the game run its callbacks again before it returns
+	if (!rpc_pending || busy)
 		return;
+	busy = 1;
 	EnterCriticalSection(&rpc_mu);
-	int done = 1;
-	if (wait_until >= 0) {
+	int done = 1, grab = !strncmp(rpc_line, "dump ", 5);
+	if (wait_until < 0 && grab != in_present)
+		done = 0;
+	else if (wait_until >= 0) {
 		done = frames >= wait_until;
 		if (done) {
 			snprintf(rpc_reply_buf, sizeof rpc_reply_buf, "ok frame=%ld\n", frames);
@@ -1048,6 +1061,7 @@ static void rpc_frame(void)
 		SetEvent(rpc_done);
 	}
 	LeaveCriticalSection(&rpc_mu);
+	busy = 0;
 }
 
 static DWORD WINAPI rpc_thread(void *arg)
@@ -1125,7 +1139,7 @@ static HRESULT WINAPI hook_present(IDirect3DDevice9 *dev, const RECT *a, const R
 		plog("[frame] n=%ld t=%.6f dt_ms=%.3f", frames, t - t0, last_dt_ms);
 	sim_state();
 	poll_mark_keys();
-	rpc_frame();
+	rpc_frame(1);
 	return real_present(dev, a, b, w, r);
 }
 
@@ -1279,6 +1293,7 @@ API void SteamAPI_RunCallbacks(void)
 	static int seen;
 	if (!seen++)
 		plog("[thread] callbacks=%lu", GetCurrentThreadId());
+	rpc_frame(0);
 }
 API void SteamAPI_RegisterCallback(void *cb, int id) { plog("[steam] register_callback id=%d cb=%p", id, cb); }
 API void SteamAPI_UnregisterCallback(void *cb) { (void)cb; }

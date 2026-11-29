@@ -494,6 +494,7 @@ def scenario_npc_route(cli, hz, out_dir, enter=enter_game_from_menu):
     # seed saves must be the roam town save with the princess group at the park
     enter(cli, hz, out_dir)
     cli.lua("game.TeleportPlayer(game.GetLocalPlayer(), nil, 148.7, 3.2, 60.5) return 'ok'")
+    cli.wait_frames(hz)
     sx, sz = 145.6, 72.3
     ok, picked = cli.lua(
         f"local t=game.GetEntitiesInRadius({sx},3.2,{sz},3) local best,bd for i,e in ipairs(t) do "

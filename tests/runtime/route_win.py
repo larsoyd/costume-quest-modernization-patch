@@ -31,10 +31,14 @@ def cmd(text):
     return reply
 
 
+# waits count vanilla frames, which come at 30 Hz in the world and 60 Hz in menus,
+# so every build and rate takes the same route in wall time
 def wait(frames):
-    while frames > 0:
-        cmd(f"wait_frames {min(frames, 240)}")
-        frames -= 240
+    st = probe.status()
+    end = st["t"] + frames / (30 if st.get("in_world") else 60)
+    while st["t"] < end:
+        cmd(f"wait_frames {max(1, min(240, int((end - st['t']) * HZ)))}")
+        st = probe.status()
 
 
 def shot(name):
