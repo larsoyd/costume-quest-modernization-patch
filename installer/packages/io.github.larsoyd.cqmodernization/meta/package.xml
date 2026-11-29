@@ -2,7 +2,7 @@
 <Package>
     <DisplayName>Modernization patch</DisplayName>
     <Description>Fits the interface, mouse and battle screens to wide screens, runs the game at the screen refresh rate and makes controllers work.</Description>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <ReleaseDate>2026-11-29</ReleaseDate>
     <Default>true</Default>
     <ForcedInstallation>true</ForcedInstallation>

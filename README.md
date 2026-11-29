@@ -33,9 +33,10 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 - The menu side bars show the backdrop of the menu that is open.
 - What the game counts as on screen matches the wider view.
 - Game logic and drawing run at the refresh rate of the game's display mode, from 30 to 240 Hz, at the original game speed.
+- No more freeze of up to a fifth of a second when the weather and lighting change between areas, such as on the way to the carnival or the corn maze.
 - The game uses Steam's current SDL2 instead of the outdated copy it ships with, so controllers work, including one plugged in while the game runs. Resolutions saved with the old SDL2 still apply.
 
-On a 16:9 or narrower screen the interface is unchanged. The frame rate and controller fixes apply at every size.
+On a 16:9 or narrower screen the interface is unchanged. The frame rate, controller and freeze fixes apply at every size.
 
 ## Requirements
 
@@ -49,19 +50,19 @@ The fix only works with this executable, which the installer checks:
 | file | checksum |
 | --- | --- |
 | original `Cq.bin.x86` sha256 | `8a2067b258523b6496c4b8af8d99e82e6fb5fc097b56321f4274f5405e8c1a33` |
-| patched `Cq.bin.x86` sha256 | `49741030eae44075cb8bdc7e819271067e967dac6377941b9b95f304ded3d07d` |
+| patched `Cq.bin.x86` sha256 | `c836cac77418673e8aa65ceb059579d079d0fa53b12e60052a590ac01e3d7078` |
 
-If the installer refuses your copy, verify the game files in Steam and try again.
+If the installer refuses your copy, verify the game files in Steam and try again. A game patched by an earlier release is updated in place from the backup.
 
 ## Install
 
 The installers are on the [releases page](https://github.com/larsoyd/costume-quest-modernization-patch/releases). The game must not be running.
 
-Download `CostumeQuest-ModernizationPatch-1.0.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
+Download `CostumeQuest-ModernizationPatch-1.1.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
 ```sh
-chmod +x CostumeQuest-ModernizationPatch-1.0.0.run
-./CostumeQuest-ModernizationPatch-1.0.0.run
+chmod +x CostumeQuest-ModernizationPatch-1.1.0.run
+./CostumeQuest-ModernizationPatch-1.1.0.run
 ```
 
 It asks for two things:
