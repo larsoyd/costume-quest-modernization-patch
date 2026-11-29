@@ -98,5 +98,31 @@ if ! run install.sh && grep -q 'no supported game found' "$work/out" && cmp -s "
 rm -rf "${work:?}/user/.local/share/Steam/steamapps/common"
 if ! run install.sh && grep -q 'no supported game found' "$work/out"; then ok no_game_refused; else bad no_game_refused "$(cat "$work/out")"; fi
 
+# a patch that also appends a section, like the windows build
+grow_patch() {
+  head -c 512 /dev/zero >> "$work/build/patched"
+  printf '\xc3\xc3\xc3\xc3' | dd of="$work/build/patched" bs=1 seek=4096 conv=notrunc status=none
+  printf '\x0d\xf0\xad\x0b' | dd of="$work/build/patched" bs=1 seek=4604 conv=notrunc status=none
+  printf '0x00001000\t0x00000000\t0xc3c3c3c3\tcqmod\n0x000011fc\t0x00000000\t0x0badf00d\tcqmod\n' >> "$work/patches/test/changes.tsv"
+  sed -i "s/^PATCHED_SHA256=.*/PATCHED_SHA256=$(sha "$work/build/patched")\nPATCHED_SIZE=4608/" "$work/patches/test/manifest"
+}
+
+fresh
+grow_patch
+if run install.sh && cmp -s "$game/Cq.bin.x86" "$work/build/patched" && run uninstall.sh && cmp -s "$game/Cq.bin.x86" "$work/build/original"; then
+  ok grown_install_and_restore; else bad grown_install_and_restore "$(cat "$work/out")"; fi
+
+fresh
+grow_patch
+printf '0x00001200\t0x00000000\t0x00000001\tcqmod\n' >> "$work/patches/test/changes.tsv"
+if ! run install.sh && grep -q 'offset 0x00001200 cqmod is past the end' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/original"; then
+  ok row_past_size_refused; else bad row_past_size_refused "$(cat "$work/out")"; fi
+
+fresh
+grow_patch
+sed -i 's/^PATCHED_SIZE=.*/PATCHED_SIZE=4000/' "$work/patches/test/manifest"
+if ! run install.sh && grep -q 'patched size 4000 is smaller than the original 4096' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/original"; then
+  ok size_below_original_refused; else bad size_below_original_refused "$(cat "$work/out")"; fi
+
 echo "[test] passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

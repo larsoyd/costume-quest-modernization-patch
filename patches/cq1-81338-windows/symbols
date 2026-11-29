@@ -1,0 +1,8 @@
+gfx 0x00a8fc84
+battle_world 0x00a8f879
+cutscenes 0x00a8fd08
+is_cutscene_playing 0x005ae400
+aspect_16_9 0x00a2f778
+flash_manager 0x00a8fd64
+half 0x009595c0
+stage_width 0x0096e11c

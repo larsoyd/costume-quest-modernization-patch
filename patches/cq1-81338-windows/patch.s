@@ -1,13 +1,5 @@
 	.intel_syntax noprefix
 
-# loaded at its preferred base, so the new code's absolute addresses hold
-	.section .image_flags,"a"
-	.short	0x8100
-
-# the zero padding after the code section is loaded and holds new code
-	.section .code_size,"a"
-	.long	0x547e00
-
 	.section .flash_viewport,"ax"
 	call	flash_viewport
 	.fill	11, 1, 0x90
@@ -36,10 +28,10 @@
 	call	stage_x
 	.fill	3, 1, 0x90
 
-	.section .cave,"ax"
+	.section .cqmod,"ax"
 # eax gets the centred 16:9 frame left offset, edx its width, zf when none
 frame_left:
-	mov	eax, ds:0xa8fc84
+	mov	eax, ds:gfx
 	mov	eax, [eax+0xdc]
 	test	eax, eax
 	jz	2f
@@ -63,17 +55,17 @@ frame_left:
 
 # battles sit on a black matte at 16:9, so the side bars go black too
 battle_bars:
-	cmp	byte ptr ds:0xa8f879, 0
+	cmp	byte ptr ds:battle_world, 0
 	je	3f
 	pushad
-	mov	eax, ds:0xa8fd08
+	mov	eax, ds:cutscenes
 	test	eax, eax
 	jz	1f
-	call	0x005ae400
+	call	is_cutscene_playing
 	test	al, al
 	jnz	2f
 1:
-	mov	eax, ds:0xa8fc84
+	mov	eax, ds:gfx
 	mov	eax, [eax+8]
 	mov	ebx, [eax+0xa4]
 	test	ebx, ebx
@@ -123,7 +115,6 @@ battle_bars:
 3:
 	ret
 
-	.section .cave_e,"ax"
 # give flash a centred 16:9 viewport on wider windows, then restore the original
 flash_viewport:
 	push	edi
@@ -149,14 +140,13 @@ flash_viewport:
 	pop	edi
 	ret
 
-	.section .cave_c,"ax"
 # gameplay visibility uses the real aspect once it is wider than 16:9
 sim_aspect:
 	fild	dword ptr [ebx+0x88]
 	fild	dword ptr [ebx+0x84]
 	fdiv	st, st(1)
 	fstp	st(1)
-	fld	dword ptr ds:0xa2f778
+	fld	dword ptr ds:aspect_16_9
 	fcomi	st, st(1)
 	fcmovb	st, st(1)
 	fstp	st(1)
@@ -170,16 +160,15 @@ mouse_x:
 	sub	esi, eax
 	pop	edx
 	pop	eax
-	mov	ecx, ds:0xa8fd64
+	mov	ecx, ds:flash_manager
 	ret
 
-	.section .cave_d,"ax"
 # screen x in 0..1 to stage units of the centred 16:9 frame
 stage_x:
 	sub	esp, 12
 	mov	[esp], eax
 	mov	[esp+4], edx
-	mov	eax, ds:0xa8fc84
+	mov	eax, ds:gfx
 	mov	eax, [eax+0xdc]
 	test	eax, eax
 	jz	1f
@@ -193,7 +182,6 @@ stage_x:
 1:
 	jmp	stage_x_done
 
-	.section .cave_b,"ax"
 stage_x_scale:
 	mov	[esp+8], edx
 	fild	dword ptr [esp+8]
@@ -201,13 +189,13 @@ stage_x_scale:
 	fidiv	dword ptr [esp+8]
 	movss	[esp+8], xmm0
 	fld	dword ptr [esp+8]
-	fsub	dword ptr ds:0x009595c0
+	fsub	dword ptr ds:half
 	fmulp	st(1), st
-	fadd	dword ptr ds:0x009595c0
+	fadd	dword ptr ds:half
 	fstp	dword ptr [esp+8]
 	movss	xmm0, [esp+8]
 stage_x_done:
-	mulss	xmm0, dword ptr ds:0x0096e11c
+	mulss	xmm0, dword ptr ds:stage_width
 	mov	eax, [esp]
 	mov	edx, [esp+4]
 	add	esp, 12

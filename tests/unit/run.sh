@@ -10,4 +10,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 bin=$(mktemp)
 trap 'rm -f "$bin"' EXIT
 gcc -m32 -O2 -fPIE -pie -Wall -Wextra -o "$bin" "$here/cave_test.c" -lm || exit 2
-timeout 30 "$bin" "$1"
+timeout 30 "$bin" "$1" || exit 1
+[ "$(head -c2 "$1")" = MZ ] || exit 0
+timeout 30 "$bin" "$1" 10000000

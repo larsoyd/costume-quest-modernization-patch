@@ -2,6 +2,7 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <math.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,8 +32,19 @@ static const struct target targets[] = {
 	 0x00a8f879, 0x00a8fd08, 0x005ae400, 0, 0, 0, 0, 1},
 };
 static const struct target *tg;
+static struct target moved;
+static uint32_t delta;
 
 static int failures, checks;
+static const char *running = "load";
+
+static void on_crash(int sig, siginfo_t *info, void *ctx)
+{
+	(void)ctx;
+	printf("[unit] crash test=%s signal=%d addr=%p\n", running, sig, info->si_addr);
+	fflush(stdout);
+	_exit(1);
+}
 
 static void expect(const char *name, int ok, const char *fmt, ...)
 	__attribute__((format(printf, 3, 4)));
@@ -62,8 +74,27 @@ static void map_at(uint32_t vaddr, uint32_t memsz, const uint8_t *data, uint32_t
 	memcpy((void *)vaddr, data, filesz < memsz ? filesz : memsz);
 }
 
-// returns 1 for a windows image mapped at its preferred base
-static int map_exe(const char *path)
+static void apply_relocs(uint32_t base, uint8_t *nt)
+{
+	uint32_t rva = *(uint32_t *)(nt + 24 + 96 + 5 * 8), size = *(uint32_t *)(nt + 24 + 96 + 5 * 8 + 4);
+	int fixed = 0;
+	for (uint8_t *b = (uint8_t *)(base + rva); b < (uint8_t *)(base + rva + size); b += *(uint32_t *)(b + 4)) {
+		uint32_t page = *(uint32_t *)b, n = (*(uint32_t *)(b + 4) - 8) / 2;
+		for (uint32_t i = 0; i < n; i++) {
+			uint16_t e = ((uint16_t *)(b + 8))[i];
+			if (e >> 12 == 3)
+				*(uint32_t *)(base + page + (e & 0xfff)) += delta, fixed++;
+			else if (e >> 12) {
+				printf("[unit] refused: relocation type %d at rva 0x%08x\n", e >> 12, page + (e & 0xfff));
+				exit(2);
+			}
+		}
+	}
+	printf("[unit] relocated base=0x%08x delta=0x%08x fixups=%d\n", base, delta, fixed);
+}
+
+// returns 1 for a windows image, mapped at base when it is not 0
+static int map_exe(const char *path, uint32_t at)
 {
 	int fd = open(path, O_RDONLY);
 	struct stat st;
@@ -77,6 +108,8 @@ static int map_exe(const char *path)
 		uint8_t *nt = file + *(uint32_t *)(file + 0x3c);
 		uint16_t count = *(uint16_t *)(nt + 6), opt = *(uint16_t *)(nt + 20);
 		uint32_t base = *(uint32_t *)(nt + 24 + 28), headers = *(uint32_t *)(nt + 24 + 60);
+		if (at)
+			delta = at - base, base = at;
 		map_at(base, headers, file, headers);
 		for (int i = 0; i < count; i++) {
 			uint8_t *sec = nt + 24 + opt + i * 40;
@@ -84,6 +117,8 @@ static int map_exe(const char *path)
 			uint32_t raw = *(uint32_t *)(sec + 16), off = *(uint32_t *)(sec + 20);
 			map_at(base + rva, vsize > raw ? vsize : raw, file + off, raw < vsize ? raw : vsize);
 		}
+		if (at)
+			apply_relocs(base, nt);
 	} else {
 		Elf32_Ehdr *eh = (Elf32_Ehdr *)file;
 		for (int i = 0; i < eh->e_phnum; i++) {
@@ -114,9 +149,15 @@ static int is_call(uint32_t site)
 
 static const struct target *find_target(int pe)
 {
-	for (unsigned i = 0; i < sizeof targets / sizeof *targets; i++)
-		if (targets[i].pe == pe && is_call(targets[i].flash) && is_call(targets[i].mouse) && is_call(targets[i].sim[0]))
-			return &targets[i];
+	for (unsigned i = 0; i < sizeof targets / sizeof *targets; i++) {
+		moved = targets[i];
+		uint32_t *moves[] = {&moved.gfx_ptr, &moved.flash, &moved.mouse, &moved.sim[0], &moved.sim[1],
+				     &moved.stage[0], &moved.stage[1], &moved.battle, &moved.cutscenes, &moved.cutscene_fn};
+		for (unsigned j = 0; j < sizeof moves / sizeof *moves; j++)
+			*moves[j] += *moves[j] ? delta : 0;
+		if (moved.pe == pe && is_call(moved.flash) && is_call(moved.mouse) && is_call(moved.sim[0]))
+			return &moved;
+	}
 	printf("[unit] refused: no known patched build at the expected addresses\n");
 	exit(1);
 }
@@ -845,23 +886,38 @@ static void test_menu_bars(uint32_t fn)
 
 int main(int argc, char **argv)
 {
-	if (argc != 2) {
-		printf("[unit] refused: usage cave_test PATCHED_EXE\n");
+	if (argc < 2 || argc > 3) {
+		printf("[unit] refused: usage cave_test PATCHED_EXE [BASE]\n");
 		return 2;
 	}
-	tg = find_target(map_exe(argv[1]));
+	struct sigaction sa = {.sa_sigaction = on_crash, .sa_flags = SA_SIGINFO};
+	sigaction(SIGSEGV, &sa, NULL);
+	sigaction(SIGILL, &sa, NULL);
+	int pe = map_exe(argv[1], argc == 3 ? strtoul(argv[2], NULL, 16) : 0);
+	if (argc == 3 && !pe) {
+		printf("[unit] refused: only a windows image can move\n");
+		return 2;
+	}
+	tg = find_target(pe);
 	printf("[unit] target=%s\n", tg->name);
+	running = "stage_x";
 	for (int i = 0; i < 2; i++)
 		if (tg->stage[i])
 			test_stage_x(call_target(tg->stage[i]), i);
+	running = "mouse_x";
 	test_mouse_x(call_target(tg->mouse));
+	running = "sim_aspect";
 	for (int i = 0; i < 2; i++)
 		if (tg->sim[i])
 			test_sim_aspect(call_target(tg->sim[i]));
 	stub_render_calls();
+	running = "flash_viewport";
 	test_flash_viewport(call_target(tg->flash));
+	running = "battle_bars";
 	test_battle_bars(call_target(tg->flash));
+	running = "menu_bars";
 	test_menu_bars(call_target(tg->flash));
+	running = "high_fps";
 	test_cq1_high_fps();
 	test_min_step();
 	printf("[unit] checks=%d failures=%d\n", checks, failures);

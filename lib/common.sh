@@ -24,6 +24,18 @@ manifest_value() {
   echo "$value"
 }
 
+manifest_optional() { sed -n "s/^$2=//p" "$1/manifest" | head -1; }
+
+# pads the copy with zeros up to the size of a build that appends a section
+grow_to() {
+  local file=$1 size=$2 have
+  [ -z "$size" ] && return 0
+  [[ $size =~ ^[1-9][0-9]*$ ]] || refuse "manifest PATCHED_SIZE $size is not a size"
+  have=$(stat -c %s "$file")
+  [ "$size" -ge "$have" ] || refuse "patched size $size is smaller than the original $have"
+  truncate -s "$size" "$file"
+}
+
 steam_libraries() {
   local root vdf
   for root in "$HOME/.local/share/Steam" "$HOME/.steam/steam" "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"; do
@@ -68,8 +80,10 @@ write_word() {
 
 # rewrites the copy in place, refusing on the first word that does not match
 apply_changes() {
-  local file=$1 table=$2 offset old new label have
+  local file=$1 table=$2 offset old new label have size
+  size=$(stat -c %s "$file")
   while IFS=$'\t' read -r offset old new label; do
+    [ $((offset + 4)) -le "$size" ] || refuse "offset $offset $label is past the end of the file"
     have=$(read_word "$file" "$offset")
     [ "$((16#$have))" -eq "$((old))" ] || refuse "offset $offset $label holds 0x$have, expected $old"
     write_word "$file" "$offset" "$new"

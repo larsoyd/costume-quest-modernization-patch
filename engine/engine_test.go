@@ -316,3 +316,61 @@ func TestLocateFindsFlatpakSteam(t *testing.T) {
 		t.Fatalf("found %v", found)
 	}
 }
+
+func grownExe(t *testing.T) fakeExe {
+	t.Helper()
+	fe := newExe(t, "Costume Quest", "Cq.exe", "Cq.exe.cqmod-original")
+	fe.patched = append(fe.patched, make([]byte, 0x200)...)
+	binary.LittleEndian.PutUint32(fe.patched[4096:], 0xc3c3c3c3)
+	binary.LittleEndian.PutUint32(fe.patched[4096+0x1fc:], 0x0badf00d)
+	manifest := fmt.Sprintf("FOLDER=Costume Quest\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nPATCHED_SIZE=%d\nEXE=Cq.exe\nBACKUP=Cq.exe.cqmod-original\n",
+		shaHex(fe.original), shaHex(fe.patched), len(fe.patched))
+	changes := "0x00000100\t0x8b53448b\t0x45122fe8\tviewport\n0x00000200\t0x00000a00\t0x90909090\tcave\n" +
+		"0x00001000\t0x00000000\t0xc3c3c3c3\tcqmod\n0x000011fc\t0x00000000\t0x0badf00d\tcqmod\n"
+	p, err := ParsePatch(manifest, changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fe.patch = p
+	return fe
+}
+
+func TestInstallGrowsAndUninstallShrinks(t *testing.T) {
+	f := newFixture(t)
+	g := grownExe(t)
+	f.write(t, f.game, "Cq.exe", g.original, 0o644)
+	exe := filepath.Join(f.game, "Cq.exe")
+	if _, err := Install([]Patch{g.patch}, f.game); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, exe); !bytes.Equal(got, g.patched) {
+		t.Fatalf("installed %d bytes, want the %d byte patched build", len(got), len(g.patched))
+	}
+	if _, err := Uninstall([]Patch{g.patch}, f.game); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, exe); !bytes.Equal(got, g.original) {
+		t.Fatalf("restored %d bytes, want the %d byte original", len(got), len(g.original))
+	}
+}
+
+func TestGrowthRefusals(t *testing.T) {
+	g := grownExe(t)
+	past := g.patch
+	past.Changes = append(append([]Change(nil), past.Changes...), Change{Offset: uint32(past.Size), Label: "cqmod"})
+	_, err := past.apply(g.original)
+	wantRefused(t, err, "past the end")
+	small := g.patch
+	small.Size = len(g.original) - 4
+	_, err = small.apply(g.original)
+	wantRefused(t, err, "smaller than the original")
+	none := g.patch
+	none.Size = 0
+	_, err = none.apply(g.original)
+	wantRefused(t, err, "past the end")
+	for _, bad := range []string{"PATCHED_SIZE=12k\n", "PATCHED_SIZE=0\n", "PATCHED_SIZE=-4\n"} {
+		m := "FOLDER=x\nORIGINAL_SHA256=" + strings.Repeat("a", 64) + "\nPATCHED_SHA256=" + strings.Repeat("b", 64) + "\nEXE=e\nBACKUP=b\n" + bad
+		_, err := ParsePatch(m, "")
+		wantRefused(t, err, "PATCHED_SIZE")
+	}
+}

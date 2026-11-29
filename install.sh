@@ -34,6 +34,7 @@ while IFS=$'\t' read -r patch game; do
   out=$(mktemp "$(dirname "$exe")/.cqmod.XXXXXX")
   TMP_FILES+=("$out")
   cp -p "$exe" "$out"
+  grow_to "$out" "$(manifest_optional "$patch" PATCHED_SIZE)"
   apply_changes "$out" "$patch/$(manifest_value "$patch" CHANGES)"
   got=$(sha_of "$out")
   [ "$got" = "$patched" ] || refuse "patched checksum $got does not match $patched"

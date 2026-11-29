@@ -27,6 +27,7 @@ type Patch struct {
 	OriginalSHA, PatchedSHA string
 	Exe, Backup             string
 	Release                 bool
+	Size                    int
 	Changes                 []Change
 }
 
@@ -46,6 +47,13 @@ func ParsePatch(manifest, changes string) (Patch, error) {
 			*dst = v
 		}
 		p.Release = p.Release || (ok && k == "RELEASE" && v == "yes")
+		if ok && k == "PATCHED_SIZE" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
+				return p, refused("manifest PATCHED_SIZE %q is not a size", v)
+			}
+			p.Size = n
+		}
 	}
 	if len(p.OriginalSHA) != 64 || len(p.PatchedSHA) != 64 {
 		return p, refused("manifest has no checksums")
@@ -109,6 +117,12 @@ func fileSHA(path string) (string, error) {
 
 func (p Patch) apply(data []byte) ([]byte, error) {
 	out := append([]byte(nil), data...)
+	if p.Size > 0 {
+		if p.Size < len(data) {
+			return nil, refused("patched size %d is smaller than the original %d", p.Size, len(data))
+		}
+		out = append(out, make([]byte, p.Size-len(data))...)
+	}
 	for _, c := range p.Changes {
 		if int(c.Offset)+4 > len(out) {
 			return nil, refused("offset 0x%08x %s is past the end of the file", c.Offset, c.Label)

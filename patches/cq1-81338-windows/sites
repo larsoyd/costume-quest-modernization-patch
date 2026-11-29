@@ -1,5 +1,3 @@
-image_flags	0x0040019e	4081	data
-code_size	0x00400240	347d5400	data
 flash_viewport	0x006e2cb1	8b46448b088b1183c02c508b4250ffd0
 sim_aspect	0x00596ae3	d90578f7a200
 sim_aspect_inv	0x00596b15	d90578f7a200
@@ -7,8 +5,4 @@ mouse_x	0x006e2e60	8b0d64fda800
 battle_x_a	0x00423c9b	f30f59051ce19600
 battle_x_b	0x00423eda	f30f59051ce19600
 entity_x	0x0048a6c1	f30f59051ce19600
-cave	0x00948d34	free:204
-cave_b	0x008fd959	free:71
-cave_c	0x0047bf19	free:71
-cave_d	0x0092bfc3	free:61
-cave_e	0x0092efc3	free:61
+cqmod	0x00b4a000	section
