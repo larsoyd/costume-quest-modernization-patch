@@ -55,3 +55,21 @@ func TestConfigShowsAndChangesSettings(t *testing.T) {
 		t.Fatalf("bad vsync: %v", err)
 	}
 }
+
+func TestConfigUsesTheProtonPrefixForTheWindowsBuild(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	steam := filepath.Join(home, ".local/share/Steam/steamapps")
+	os.MkdirAll(filepath.Join(steam, "common/Costume Quest"), 0o755)
+	os.WriteFile(filepath.Join(steam, "common/Costume Quest/Cq.exe"), []byte("MZ"), 0o644)
+	dir := filepath.Join(steam, "compatdata/115100/pfx/drive_c/users/steamuser/AppData/Roaming/Doublefine/CostumeQuest")
+	os.MkdirAll(dir, 0o755)
+	text := "GameOptions{Xres=2560;Yres=1080;Hz=144;VSync=0;Windowed=0;}"
+	head := []byte("FPFD\x00\x00\x00\x00\x00\x00\x00\x00")
+	binary.LittleEndian.PutUint32(head[8:], uint32(len(text)))
+	os.WriteFile(filepath.Join(dir, "options.sav"), append(head, text...), 0o644)
+	out, err := run([]string{"config"}, home)
+	if err != nil || !strings.Contains(out, "compatdata") || !strings.Contains(out, "resolution=2560x1080 refresh=144") {
+		t.Fatalf("config: %q %v", out, err)
+	}
+}

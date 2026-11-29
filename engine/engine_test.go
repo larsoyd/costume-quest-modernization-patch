@@ -373,8 +373,15 @@ func TestEmbeddedPatchesParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ps) != 1 || len(ps[0].Changes) == 0 || ps[0].Folder != "Costume Quest" {
-		t.Fatalf("only released patches may ship, got %d: %+v", len(ps), ps)
+	var exes []string
+	for _, p := range ps {
+		if len(p.Changes) == 0 || p.Folder != "Costume Quest" {
+			t.Fatalf("unreleased or empty patch ships: %s", p.Game)
+		}
+		exes = append(exes, p.Exe)
+	}
+	if strings.Join(exes, ",") != "Cq.bin.x86,Cq.exe" {
+		t.Fatalf("only the released Linux and Windows builds may ship, got %v", exes)
 	}
 }
 
