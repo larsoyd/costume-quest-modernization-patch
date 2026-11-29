@@ -5,4 +5,6 @@ mouse_x	0x006e2e60	8b0d64fda800
 battle_x_a	0x00423c9b	f30f59051ce19600
 battle_x_b	0x00423eda	f30f59051ce19600
 entity_x	0x0048a6c1	f30f59051ce19600
+warm_clamp_p	0x004fe2c4	7703
+warm_clamp_r	0x004fe424	7703
 cqmod	0x00b4a000	section

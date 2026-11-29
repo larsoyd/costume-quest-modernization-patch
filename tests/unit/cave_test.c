@@ -2,6 +2,7 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <math.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -796,6 +797,54 @@ static void test_min_step(void)
 		}
 }
 
+static sigjmp_buf warm_jb;
+
+static void on_trap(int sig)
+{
+	(void)sig;
+	siglongjmp(warm_jb, 1);
+}
+
+// warm time kept at the step loop, -1 when it returned early
+static float warm_kept(uint32_t fn, uint32_t loop, float warm)
+{
+	static uint8_t inst[0x200], data[0x1000];
+	uint8_t *at = (uint8_t *)loop, was = *at;
+	*(float *)(inst + 0x108) = warm;
+	*at = 0xcc;
+	int trapped = sigsetjmp(warm_jb, 1);
+	if (!trapped) {
+		if (tg->pe)
+			((void(__attribute__((thiscall)) *)(void *, void *, void *, void *, void *))fn)(data, inst, data, data, data);
+		else
+			((void (*)(void *, void *, void *, void *, void *))fn)(inst, data, data, data, data);
+	}
+	__asm__ volatile("fninit");
+	*at = was;
+	return trapped ? *(float *)(inst + 0x108) : -1;
+}
+
+static void test_warmup_clamp(void)
+{
+	static const uint32_t linux_sites[2][2] = {{0x08a96030, 0x08a96236}, {0x08a934d0, 0x08a936d6}};
+	static const uint32_t win_sites[2][2] = {{0x004fe2a0, 0x004fe2de}, {0x004fe400, 0x004fe43e}};
+	const uint32_t (*sites)[2] = !strcmp(tg->name, "cq1-81338-linux") ? linux_sites
+				   : !strcmp(tg->name, "cq1-81338-windows") ? win_sites : NULL;
+	if (!sites)
+		return;
+	signal(SIGTRAP, on_trap);
+	static const float warms[] = {0.5f, 20.0f, 90.0f, 500.0f, 0.0f};
+	static const float want[] = {0.5f, 20.0f, 90.0f, 90.0f, -1.0f};
+	for (int s = 0; s < 2; s++)
+		for (int i = 0; i < 5; i++) {
+			float got = warm_kept(sites[s][0] + delta, sites[s][1] + delta, warms[i]);
+			char name[64];
+			snprintf(name, sizeof name, "warmup_clamp_%s_%g", s ? "ribbon" : "particle", warms[i]);
+			expect(name, got == want[i], "warm=%g got=%g want=%g", warms[i], got, want[i]);
+		}
+	signal(SIGTRAP, SIG_DFL);
+}
+
 static void test_menu_bars(uint32_t fn)
 {
 	if (strcmp(tg->name, "cq1-81338-linux") != 0)
@@ -920,6 +969,8 @@ int main(int argc, char **argv)
 	running = "high_fps";
 	test_cq1_high_fps();
 	test_min_step();
+	running = "warmup_clamp";
+	test_warmup_clamp();
 	printf("[unit] checks=%d failures=%d\n", checks, failures);
 	return failures != 0;
 }

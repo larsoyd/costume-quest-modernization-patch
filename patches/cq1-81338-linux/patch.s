@@ -117,6 +117,13 @@
 	.section .library_path,"a"
 	.long	0x1d
 
+	# warmup keeps its own time up to 90 s
+	.section .warm_clamp_p,"ax"
+	jae	0x08a962a0
+
+	.section .warm_clamp_r,"ax"
+	jae	0x08a93740
+
 	.section .cave,"ax"
 # give flash a centred 16:9 viewport on wider windows, then restore the original
 flash_viewport:

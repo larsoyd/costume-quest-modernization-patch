@@ -24,6 +24,8 @@ step_min_a	0x08a0375b	d905b0b1f108
 step_min_b	0x08a03927	d905b0b1f108
 trigger_tick	0x0870ce2d	83b8280a0000017614
 library_path	0x09174d90	0f000000	data
+warm_clamp_p	0x08a96063	0f8637020000
+warm_clamp_r	0x08a93503	0f8637020000
 cave	0x08983b40	free:143
 cave_b	0x087e4ea0	free:627
 cave_c	0x08adfce0	free:466

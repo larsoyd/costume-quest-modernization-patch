@@ -28,6 +28,15 @@
 	call	stage_x
 	.fill	3, 1, 0x90
 
+	# warmup keeps its own time up to 90 s
+	.section .warm_clamp_p,"ax"
+	# jb 0x004fe2c9
+	.byte	0x72, 0x03
+
+	.section .warm_clamp_r,"ax"
+	# jb 0x004fe429
+	.byte	0x72, 0x03
+
 	.section .cqmod,"ax"
 # eax gets the centred 16:9 frame left offset, edx its width, zf when none
 frame_left:
