@@ -24,11 +24,24 @@ Every change is a small rewrite of the executable, checked against the expected 
 | Battle menus | The same conversion for battle actors and the action menu. |
 | Visibility | The game's visibility camera and its inverse use the real window aspect once it is wider than 16:9. |
 | Battle frame | While the game shows its battle border, the areas beside the centred frame are cleared to black, as the border sits on a black matte at 16:9. Battle cutscenes still use the full width. |
+| Menu bars | While an in-game menu is open, the areas beside the centred frame take that menu's own backdrop: dimmed for the notebook and stamp shop, opaque for the costume chooser and the sell screen, none for the pause screens. They stay black while no game is running. |
+| Controllers | Joystick and controller events from the main event loop reach the game, each controller gets one device, and a controller connected later is added once. |
 | SDL2 (Linux) | The executable's library path entry becomes a lower priority search path, so the current SDL2 from Steam's runtime is used instead of the 2013 development snapshot in the game folder. That is what makes controllers work. The game's other libraries are still found in its folder. |
 | Saved display mode | The game looks up the saved resolution and refresh rate exactly. A rate saved through the old SDL2 can be 1 Hz below what current SDL2 lists, such as 179 against 180, so the lookup now falls back to the same resolution within 1 Hz when there is no exact match. |
 
-On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The library path and the display mode lookup apply at every size. The new code lives in two functions of the executable that nothing calls, which the build tool checks for size.
+On a 16:9 or narrower window every changed routine takes the original path and produces the original result. The library path, the display mode lookup, the controller changes and the frame rate apply at every size. The new code lives in unused parts of the executable, which the build tool checks for size.
 
+## Frame rate
+
+The game advances its logic in fixed 30 Hz ticks and only draws when a tick has run. The patch sets the tick length to the refresh period of the game's display mode, from 30 to 240 Hz, so it draws once per refresh. At 30 Hz every value is the original one.
+
+Code that assumes 30 ticks per second is kept on wall-clock time:
+
+- Tick-count timeouts in pathing, navigation and falling are scaled by the rate.
+- The physics substep and the locomotion step follow the tick length.
+- The minimum step a character takes is scaled to the tick, so slow walkers still reach their mark.
+- Player trigger volumes are sampled at 30 Hz, so a knockback volume fires once.
+- A short stair step that a step bevel pushes back is climbed smoothly across ticks.
 
 ## Building the patch
 

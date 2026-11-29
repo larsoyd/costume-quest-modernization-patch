@@ -53,4 +53,18 @@ The vanilla 3440x1440 capture must fail these checks, which shows they detect th
 
 When a patched capture fails, the suite captures it once more and prints it as flaky with the checks that failed the first time. A second failure fails the suite.
 
+## Scenarios
+
+`tests/runtime/harness.py` drives the game through the probe's socket, one frame step at a time, with `run.sh` and `CQ_DRIVER`. Each scenario starts from a saved spot and asserts on game state at the given refresh rate:
+
+| scenario | what it checks |
+| --- | --- |
+| battle, battle_block | battles run at the refresh rate, and block prompts take the right button |
+| pause_hotplug, pad_late | one live device per controller, also after unplugging or connecting it later |
+| stairs, house2 | the player climbs stairs smoothly, and a companion's steps on the stairs stay small |
+| npc_route | characters on slow walks reach their mark |
+| squirrel | a knockback volume moves the player once |
+| menu_bars, costume_chooser | the side bars match each menu's backdrop |
+| quit_to_menu | the side bars turn black on the main menu |
+
 `tests/runtime/check.py` reads one capture, so a single run can be checked on its own. The harness also refuses to start without a headless display, muted audio and core dumps off, and fails a run if the game crashed, quit before its time, or changed the cloud save folder.

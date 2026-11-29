@@ -12,7 +12,7 @@
   <a href="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-widescreen-fix/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-This is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Windows and Linux** that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. - It also fixes controllers not working in the Linux version and removes the hard limit on the game's 30Hz framerate in both versions.
+This is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** that makes it play properly on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440. It also makes controllers work and removes the game's 30 fps limit, so it runs at your screen's refresh rate.
 
 The game's 3D view already widens on wide screens, but everything on top of it breaks. Menus and the HUD are scaled up and cut off at the top and bottom, the mouse misses what it points at, speech bubbles and battle menus drift away from the characters, and the battle card shows the world around its edges. With the fix the interface is drawn in a centred 16:9 frame exactly as on a 16:9 screen, the mouse, bubbles and battle menus line up with what you see, and the world still fills the whole width.
 
@@ -28,10 +28,12 @@ How it works is in [docs/how-it-works.md](docs/how-it-works.md), and how it is t
 - Mouse hover and clicks land on the menu item under the pointer.
 - Speech bubbles and battle menus stay on their character.
 - Black side bars around the battle card, as at 16:9.
+- The menu side bars show the backdrop of the menu that is open.
 - What the game counts as on screen matches the wider view.
-- Linux: the game uses Steam's current SDL2 instead of the outdated copy it ships with, so controllers work. Resolutions saved with the old SDL2 still apply.
+- Game logic and drawing run at the refresh rate of the game's display mode, from 30 to 240 Hz, at the original game speed.
+- The game uses Steam's current SDL2 instead of the outdated copy it ships with, so controllers work, including one plugged in while the game runs. Resolutions saved with the old SDL2 still apply.
 
-On a 16:9 or narrower screen the game behaves exactly as before.
+On a 16:9 or narrower screen the interface is unchanged. The frame rate and controller fixes apply at every size.
 
 ## Requirements
 
@@ -45,23 +47,13 @@ The fix only works with this executable, which the installer checks:
 | file | checksum |
 | --- | --- |
 | original `Cq.bin.x86` sha256 | `8a2067b258523b6496c4b8af8d99e82e6fb5fc097b56321f4274f5405e8c1a33` |
-| patched `Cq.bin.x86` sha256 | `4c22f22b6024ac048f5e2d16f9728fe6481569fea897de52e1e4cbf66fb69f6b` |
+| patched `Cq.bin.x86` sha256 | `49741030eae44075cb8bdc7e819271067e967dac6377941b9b95f304ded3d07d` |
 
 If the installer refuses your copy, verify the game files in Steam and try again.
 
 ## Install
 
 The installers are on the [releases page](https://github.com/larsoyd/costume-quest-widescreen-fix/releases). The game must not be running.
-
----
-
-### Windows
-
-TODO
-
----
-
-### Linux
 
 Download `CostumeQuest-WidescreenFix-1.0.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
@@ -102,7 +94,7 @@ The game keeps its display settings in `~/.local/share/doublefine/costumequest/o
 ./cq-widescreen config --restore
 ```
 
-Use a refresh rate your screen offers at that resolution, as the game lists it. The first change keeps a copy of your previous settings, and `--restore` puts it back.
+Use a refresh rate your screen offers at that resolution, as the game lists it. It also sets how often the game updates. The first change keeps a copy of your previous settings, and `--restore` puts it back.
 
 ## Uninstall
 
@@ -111,14 +103,6 @@ Run `~/.local/share/costume-quest-widescreen-fix/uninstall-widescreen-fix` and c
 Either way the original executable and your previous settings come back. If the backup is gone, Steam can restore the original with Properties > Installed Files > Verify integrity of game files.
 
 ## Without the tool
-
-### Windows
-
-TODO
-
----
-
-### Linux
 
 The same patch as a shell script, with nothing to install:
 
