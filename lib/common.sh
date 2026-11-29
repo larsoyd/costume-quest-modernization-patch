@@ -26,6 +26,15 @@ manifest_value() {
 
 manifest_optional() { sed -n "s/^$2=//p" "$1/manifest" | head -1; }
 
+# true when the file is a build an earlier release of this patch wrote
+is_earlier() {
+  local sum
+  for sum in $(manifest_optional "$1" EARLIER_PATCHED_SHA256); do
+    [ "$sum" = "$2" ] && return 0
+  done
+  return 1
+}
+
 # pads the copy with zeros up to the size of a build that appends a section
 grow_to() {
   local file=$1 size=$2 have

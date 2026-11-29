@@ -98,6 +98,38 @@ if ! run install.sh && grep -q 'no supported game found' "$work/out" && cmp -s "
 rm -rf "${work:?}/user/.local/share/Steam/steamapps/common"
 if ! run install.sh && grep -q 'no supported game found' "$work/out"; then ok no_game_refused; else bad no_game_refused "$(cat "$work/out")"; fi
 
+# an older release build, rebuilt from the backup
+earlier_build() {
+  cp "$work/build/patched" "$work/build/earlier"
+  printf '\x90\x90\x90\xc3' | dd of="$work/build/earlier" bs=1 seek=1024 conv=notrunc status=none
+  printf 'EARLIER_PATCHED_SHA256=0000000000000000000000000000000000000000000000000000000000000000 %s\n' "$(sha "$work/build/earlier")" >> "$work/patches/test/manifest"
+  cp "$work/build/earlier" "$game/Cq.bin.x86"
+}
+
+fresh
+earlier_build
+cp "$work/build/original" "$game/Cq.bin.x86.cqmod-original"
+if run install.sh && grep -q 'upgraded' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/patched" &&
+  cmp -s "$game/Cq.bin.x86.cqmod-original" "$work/build/original" && [ "$(stat -c %a "$game/Cq.bin.x86")" = 751 ]; then
+  ok earlier_build_upgraded; else bad earlier_build_upgraded "$(cat "$work/out")"; fi
+
+fresh
+earlier_build
+cp "$work/build/original" "$game/Cq.bin.x86.cqmod-original"
+if run uninstall.sh && cmp -s "$game/Cq.bin.x86" "$work/build/original" && [ ! -e "$game/Cq.bin.x86.cqmod-original" ]; then
+  ok earlier_build_restored; else bad earlier_build_restored "$(cat "$work/out")"; fi
+
+fresh
+earlier_build
+if ! run install.sh && grep -q 'backup .* is missing' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/earlier"; then
+  ok earlier_without_backup_refused; else bad earlier_without_backup_refused "$(cat "$work/out")"; fi
+
+fresh
+earlier_build
+echo damaged > "$game/Cq.bin.x86.cqmod-original"
+if ! run install.sh && grep -q 'is not the original' "$work/out" && cmp -s "$game/Cq.bin.x86" "$work/build/earlier"; then
+  ok earlier_with_damaged_backup_refused; else bad earlier_with_damaged_backup_refused "$(cat "$work/out")"; fi
+
 # a patch that also appends a section, like the windows build
 grow_patch() {
   head -c 512 /dev/zero >> "$work/build/patched"

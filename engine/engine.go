@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ type Change struct {
 type Patch struct {
 	Game, Folder            string
 	OriginalSHA, PatchedSHA string
+	EarlierSHA              []string
 	Exe, Backup             string
 	Release                 bool
 	Size                    int
@@ -47,6 +49,9 @@ func ParsePatch(manifest, changes string) (Patch, error) {
 			*dst = v
 		}
 		p.Release = p.Release || (ok && k == "RELEASE" && v == "yes")
+		if ok && k == "EARLIER_PATCHED_SHA256" {
+			p.EarlierSHA = strings.Fields(v)
+		}
 		if ok && k == "PATCHED_SIZE" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n <= 0 {
@@ -57,6 +62,11 @@ func ParsePatch(manifest, changes string) (Patch, error) {
 	}
 	if len(p.OriginalSHA) != 64 || len(p.PatchedSHA) != 64 {
 		return p, refused("manifest has no checksums")
+	}
+	for _, e := range p.EarlierSHA {
+		if len(e) != 64 {
+			return p, refused("manifest earlier checksum %q is not a sha256", e)
+		}
 	}
 	if p.Exe == "" || p.Backup == "" || p.Folder == "" {
 		return p, refused("manifest has no EXE, BACKUP or FOLDER")
@@ -189,6 +199,10 @@ func load(ps []Patch, game string) ([]target, error) {
 		case p.PatchedSHA:
 			t.state = "patched"
 		default:
+			if slices.Contains(p.EarlierSHA, got) {
+				t.state = "outdated"
+				break
+			}
 			return nil, refused("unknown executable %s sha256=%s, expected %s", p.Exe, got, p.OriginalSHA)
 		}
 		ts = append(ts, t)
@@ -252,7 +266,16 @@ func install(t target) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	patched, err := t.apply(t.data)
+	source := t.data
+	if t.state == "outdated" {
+		if source, err = os.ReadFile(t.backup); err != nil {
+			return "", refused("backup %s is missing, use Steam to verify the game files", t.backup)
+		}
+		if s := sha256.Sum256(source); hex.EncodeToString(s[:]) != t.OriginalSHA {
+			return "", refused("backup %s is not the original", t.backup)
+		}
+	}
+	patched, err := t.apply(source)
 	if err != nil {
 		return "", err
 	}
@@ -266,6 +289,9 @@ func install(t target) (string, error) {
 	}
 	if err := writeBeside(t.exe, patched, st.Mode().Perm()); err != nil {
 		return "", err
+	}
+	if t.state == "outdated" {
+		return "upgraded to sha256=" + t.PatchedSHA, nil
 	}
 	return "patched sha256=" + t.PatchedSHA, nil
 }

@@ -217,6 +217,77 @@ func TestUninstallWithDamagedBackupIsRefused(t *testing.T) {
 	}
 }
 
+// an older release build sits in place of the exe, listed in the manifest
+func (f *fixture) earlier(t *testing.T) []byte {
+	t.Helper()
+	old := append([]byte(nil), f.cq1.patched...)
+	binary.LittleEndian.PutUint32(old[0x400:], 0xc3909090)
+	f.cq1.patch.EarlierSHA = []string{strings.Repeat("0", 64), shaHex(old)}
+	f.write(t, f.game, "Cq.bin.x86", old, 0o751)
+	return old
+}
+
+func TestEarlierBuildIsUpgradedFromBackup(t *testing.T) {
+	f := newFixture(t)
+	f.earlier(t)
+	f.write(t, f.game, "Cq.bin.x86.cqmod-original", f.cq1.original, 0o644)
+	if st, err := Status(f.patches(), f.game); err != nil || !strings.Contains(st, "outdated") {
+		t.Fatalf("status %q %v, want outdated", st, err)
+	}
+	msg, err := Install(f.patches(), f.game)
+	if err != nil || !strings.Contains(msg, "upgraded") {
+		t.Fatalf("install %q %v", msg, err)
+	}
+	if !bytes.Equal(read(t, f.exe()), f.cq1.patched) {
+		t.Fatal("executable is not the current build")
+	}
+	if !bytes.Equal(read(t, f.backup()), f.cq1.original) {
+		t.Fatal("backup changed")
+	}
+	if st, _ := os.Stat(f.exe()); st.Mode().Perm() != 0o751 {
+		t.Fatalf("mode %o, want 751", st.Mode().Perm())
+	}
+}
+
+func TestEarlierBuildIsRestored(t *testing.T) {
+	f := newFixture(t)
+	f.earlier(t)
+	f.write(t, f.game, "Cq.bin.x86.cqmod-original", f.cq1.original, 0o644)
+	if _, err := Uninstall(f.patches(), f.game); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(read(t, f.exe()), f.cq1.original) {
+		t.Fatal("restore is not byte for byte")
+	}
+}
+
+func TestEarlierBuildWithoutGoodBackupIsRefused(t *testing.T) {
+	for _, backup := range [][]byte{nil, []byte("damaged")} {
+		f := newFixture(t)
+		old := f.earlier(t)
+		if backup != nil {
+			f.write(t, f.game, "Cq.bin.x86.cqmod-original", backup, 0o644)
+		}
+		_, err := Install(f.patches(), f.game)
+		wantRefused(t, err, "backup")
+		if !bytes.Equal(read(t, f.exe()), old) {
+			t.Fatal("earlier build changed without a good backup")
+		}
+	}
+}
+
+func TestEarlierChecksumsAreParsed(t *testing.T) {
+	m := fmt.Sprintf("FOLDER=x\nORIGINAL_SHA256=%s\nPATCHED_SHA256=%s\nEXE=x\nBACKUP=y\nEARLIER_PATCHED_SHA256=%s %s\n",
+		strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64))
+	p, err := ParsePatch(m, "0x0\t0x0\t0x0\tx\n")
+	if err != nil || len(p.EarlierSHA) != 2 || p.EarlierSHA[1] != strings.Repeat("d", 64) {
+		t.Fatalf("earlier %v %v", p.EarlierSHA, err)
+	}
+	if _, err := ParsePatch(m+"EARLIER_PATCHED_SHA256=short\n", "0x0\t0x0\t0x0\tx\n"); err == nil {
+		t.Fatal("short earlier checksum accepted")
+	}
+}
+
 func TestReadOnlyFolderFailsWithoutDamage(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("permission bits do not stop this user")

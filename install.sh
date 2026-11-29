@@ -20,7 +20,13 @@ while IFS=$'\t' read -r patch game; do
     log "already patched sha256=$current"
     continue
   fi
-  [ "$current" = "$original" ] || refuse "unknown executable sha256=$current, expected $original"
+  source=$exe
+  if is_earlier "$patch" "$current"; then
+    [ -f "$backup" ] || refuse "backup $backup is missing, use Steam to verify the game files"
+    source=$backup
+  else
+    [ "$current" = "$original" ] || refuse "unknown executable sha256=$current, expected $original"
+  fi
   if [ -e "$backup" ]; then
     [ "$(sha_of "$backup")" = "$original" ] || refuse "backup $backup exists and is not the original"
   else
@@ -33,11 +39,12 @@ while IFS=$'\t' read -r patch game; do
   fi
   out=$(mktemp "$(dirname "$exe")/.cqmod.XXXXXX")
   TMP_FILES+=("$out")
-  cp -p "$exe" "$out"
+  cp "$source" "$out"
+  chmod --reference="$exe" "$out"
   grow_to "$out" "$(manifest_optional "$patch" PATCHED_SIZE)"
   apply_changes "$out" "$patch/$(manifest_value "$patch" CHANGES)"
   got=$(sha_of "$out")
   [ "$got" = "$patched" ] || refuse "patched checksum $got does not match $patched"
   mv -f "$out" "$exe"
-  log "patched sha256=$got"
+  if [ "$source" = "$backup" ]; then log "upgraded from sha256=$current to sha256=$got"; else log "patched sha256=$got"; fi
 done <<< "$targets"

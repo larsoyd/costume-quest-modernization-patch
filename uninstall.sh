@@ -20,7 +20,7 @@ while IFS=$'\t' read -r patch game; do
     log "not patched, nothing to restore"
     continue
   fi
-  [ "$current" = "$patched" ] || refuse "unknown executable sha256=$current, leaving it alone"
+  [ "$current" = "$patched" ] || is_earlier "$patch" "$current" || refuse "unknown executable sha256=$current, leaving it alone"
   [ -f "$backup" ] || refuse "backup $backup is missing, use Steam to verify the game files"
   [ "$(sha_of "$backup")" = "$original" ] || refuse "backup $backup does not match the original"
   replace_atomically "$backup" "$exe"
