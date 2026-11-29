@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 )
 
@@ -131,11 +132,29 @@ func RestoreDisplay(path string) error {
 	return os.Remove(path + optionsBackup)
 }
 
-// OptionsPath is where the Linux build keeps its settings
-func OptionsPath(home string) string {
-	base := os.Getenv("XDG_DATA_HOME")
-	if base == "" {
-		base = filepath.Join(home, ".local/share")
+// OptionsPath is where the build in game keeps its settings
+func OptionsPath(home, game string) string {
+	exe := ""
+	for _, e := range []string{"Cq.exe", "Cq.bin.x86"} {
+		if _, err := os.Stat(filepath.Join(game, e)); exe == "" && game != "" && err == nil {
+			exe = e
+		}
 	}
-	return filepath.Join(base, "doublefine/costumequest/options.sav")
+	return optionsPath(runtime.GOOS, home, os.Getenv("XDG_DATA_HOME"), os.Getenv("APPDATA"), game, exe)
+}
+
+func optionsPath(goos, home, xdg, appdata, game, exe string) string {
+	if goos == "windows" || exe == "Cq.exe" {
+		if goos != "windows" {
+			lib := filepath.Dir(filepath.Dir(filepath.Dir(game)))
+			appdata = filepath.Join(lib, "steamapps", "compatdata", "115100", "pfx", "drive_c", "users", "steamuser", "AppData", "Roaming")
+		} else if appdata == "" {
+			appdata = filepath.Join(home, "AppData", "Roaming")
+		}
+		return filepath.Join(appdata, "Doublefine", "CostumeQuest", "options.sav")
+	}
+	if xdg == "" {
+		xdg = filepath.Join(home, ".local/share")
+	}
+	return filepath.Join(xdg, "doublefine/costumequest/options.sav")
 }

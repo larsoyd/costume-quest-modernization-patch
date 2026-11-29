@@ -111,3 +111,26 @@ func TestParseDisplayArguments(t *testing.T) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 }
+
+func TestOptionsPathFollowsTheGameBuild(t *testing.T) {
+	home := filepath.FromSlash("/h")
+	lib := filepath.FromSlash("/games")
+	game := filepath.Join(lib, "steamapps", "common", "Costume Quest")
+	proton := filepath.Join(lib, "steamapps", "compatdata", "115100", "pfx", "drive_c", "users", "steamuser",
+		"AppData", "Roaming", "Doublefine", "CostumeQuest", "options.sav")
+	appdata := filepath.FromSlash("/w/AppData/Roaming")
+	cases := []struct {
+		goos, exe, want string
+	}{
+		{"linux", "Cq.bin.x86", filepath.Join(home, ".local/share", "doublefine/costumequest/options.sav")},
+		{"linux", "Cq.exe", proton},
+		{"linux", "", filepath.Join(home, ".local/share", "doublefine/costumequest/options.sav")},
+		{"windows", "Cq.exe", filepath.Join(appdata, "Doublefine", "CostumeQuest", "options.sav")},
+		{"windows", "", filepath.Join(appdata, "Doublefine", "CostumeQuest", "options.sav")},
+	}
+	for _, c := range cases {
+		if got := optionsPath(c.goos, home, "", appdata, game, c.exe); got != c.want {
+			t.Errorf("goos=%s exe=%q: got %s want %s", c.goos, c.exe, got, c.want)
+		}
+	}
+}

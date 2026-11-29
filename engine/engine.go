@@ -149,6 +149,15 @@ func (p Patch) apply(data []byte) ([]byte, error) {
 	return out, nil
 }
 
+// a running game holds its executable open, which blocks writing it
+func writable(exe string) error {
+	f, err := os.OpenFile(exe, os.O_WRONLY, 0)
+	if err != nil {
+		return refused("cannot write %s, close the game first: %v", exe, err)
+	}
+	return f.Close()
+}
+
 func writeBeside(dest string, data []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".cqmod.")
 	if err != nil {
@@ -262,6 +271,9 @@ func install(t target) (string, error) {
 	if t.state == "patched" {
 		return "already patched", nil
 	}
+	if err := writable(t.exe); err != nil {
+		return "", err
+	}
 	st, err := os.Stat(t.exe)
 	if err != nil {
 		return "", err
@@ -304,6 +316,9 @@ func uninstall(t target) (string, error) {
 	if t.state == "original" {
 		return "not patched, nothing to restore", nil
 	}
+	if err := writable(t.exe); err != nil {
+		return "", err
+	}
 	data, err := os.ReadFile(t.backup)
 	if err != nil {
 		return "", refused("backup %s is missing, use Steam to verify the game files", t.backup)
@@ -328,12 +343,17 @@ func uninstall(t target) (string, error) {
 	return "restored sha256=" + t.OriginalSHA, nil
 }
 
+var registrySteam = steamFromRegistry
+
 var vdfPath = regexp.MustCompile(`^\s*"path"\s*"(.*)"\s*$`)
 
 func steamRoots(home string) []string {
 	var roots []string
 	for _, r := range []string{".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"} {
 		roots = append(roots, filepath.Join(home, r))
+	}
+	if r := registrySteam(); r != "" {
+		roots = append(roots, filepath.FromSlash(r))
 	}
 	if pf := os.Getenv("ProgramFiles(x86)"); pf != "" {
 		roots = append(roots, filepath.Join(pf, "Steam"))

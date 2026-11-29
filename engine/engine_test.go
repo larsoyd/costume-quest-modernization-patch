@@ -445,3 +445,55 @@ func TestGrowthRefusals(t *testing.T) {
 		wantRefused(t, err, "PATCHED_SIZE")
 	}
 }
+
+func TestRegistrySteamRootIsSearched(t *testing.T) {
+	f := newFixture(t)
+	steam := filepath.Join(t.TempDir(), "Steam")
+	game := filepath.Join(steam, "steamapps", "common", "Costume Quest")
+	f.write(t, game, "Cq.bin.x86", f.cq1.original, 0o755)
+	os.Remove(f.exe())
+	defer func(old func() string) { registrySteam = old }(registrySteam)
+	registrySteam = func() string { return filepath.ToSlash(steam) }
+	dirs, err := ResolveGame(f.patches(), f.home, "")
+	if err != nil || len(dirs) != 1 || dirs[0] != game {
+		t.Fatalf("found %v %v, want %s", dirs, err, game)
+	}
+}
+
+func TestExecutableInUseIsRefusedUntouched(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("permission bits do not stop this user")
+	}
+	f := newFixture(t)
+	if err := os.Chmod(f.exe(), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(f.exe(), 0o755)
+	_, err := Install(f.patches(), f.game)
+	wantRefused(t, err, "close the game")
+	if _, err := os.Stat(f.backup()); err == nil {
+		t.Fatal("backup written for an executable in use")
+	}
+	if !bytes.Equal(read(t, f.exe()), f.cq1.original) {
+		t.Fatal("executable changed")
+	}
+}
+
+func TestRestoreOfExecutableInUseIsRefused(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("permission bits do not stop this user")
+	}
+	f := newFixture(t)
+	if _, err := Install(f.patches(), f.game); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(f.exe(), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(f.exe(), 0o755)
+	_, err := Uninstall(f.patches(), f.game)
+	wantRefused(t, err, "close the game")
+	if !bytes.Equal(read(t, f.exe()), f.cq1.patched) || !bytes.Equal(read(t, f.backup()), f.cq1.original) {
+		t.Fatal("files changed")
+	}
+}

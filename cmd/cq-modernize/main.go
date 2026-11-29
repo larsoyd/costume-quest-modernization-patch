@@ -10,7 +10,7 @@ import (
 	"github.com/larsoyd/costume-quest-modernization-patch/engine"
 )
 
-const usage = "usage: cq-modernize locate|status|install|uninstall [--game-dir DIR] | config [--resolution WxH] [--refresh HZ] [--vsync on|off] [--windowed on|off] [--restore] [--options FILE]"
+const usage = "usage: cq-modernize locate|status|install|uninstall [--game-dir DIR] | config [--game-dir DIR] [--resolution WxH] [--refresh HZ] [--vsync on|off] [--windowed on|off] [--restore] [--options FILE]"
 
 func run(args []string, home string) (string, error) {
 	if len(args) < 1 {
@@ -71,7 +71,8 @@ func onOff(s string, dst *bool) error {
 func config(args []string, home string) (string, error) {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	path := fs.String("options", engine.OptionsPath(home), "the game's options.sav")
+	path := fs.String("options", "", "the game's options.sav")
+	dir := fs.String("game-dir", "", "game folder, to pick the settings of its build")
 	res := fs.String("resolution", "", "screen size such as 3440x1440")
 	refresh := fs.Int("refresh", 0, "refresh rate in Hz as the game lists it")
 	vsync := fs.String("vsync", "", "on or off")
@@ -79,6 +80,9 @@ func config(args []string, home string) (string, error) {
 	restore := fs.Bool("restore", false, "put back the settings from before the first change")
 	if err := fs.Parse(args); err != nil {
 		return "", fmt.Errorf("refused: %v, %s", err, usage)
+	}
+	if *path == "" {
+		*path = engine.OptionsPath(home, configGame(home, *dir))
 	}
 	if *restore {
 		if err := engine.RestoreDisplay(*path); err != nil {
@@ -110,6 +114,19 @@ func config(args []string, home string) (string, error) {
 		}
 	}
 	return fmt.Sprintf("[cq-modernize] options=%q resolution=%dx%d refresh=%d vsync=%t windowed=%t", *path, d.Width, d.Height, d.Refresh, d.VSync, d.Windowed), nil
+}
+
+// the one game found, or none when there are several and the native build is meant
+func configGame(home, dir string) string {
+	patches, err := engine.Embedded()
+	if err != nil {
+		return dir
+	}
+	games, err := engine.ResolveGame(patches, home, dir)
+	if err != nil || len(games) != 1 {
+		return dir
+	}
+	return games[0]
 }
 
 func main() {
