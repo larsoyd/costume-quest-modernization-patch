@@ -446,6 +446,54 @@ static int bars_drawn(uint32_t fn, int w, int h)
 	return render;
 }
 
+struct blit {
+	float box[4], colour[4];
+};
+static volatile struct blit blits[4];
+static volatile int nblits;
+
+STUB static void stub_blit(uint32_t ctx, uint32_t src, uint32_t dst, uint32_t shader, uint32_t sbox,
+			   float *box, float *colour, uint32_t flag)
+{
+	(void)ctx, (void)src, (void)dst, (void)shader, (void)sbox, (void)flag;
+	if (nblits < 4) {
+		for (int i = 0; i < 4; i++)
+			blits[nblits].box[i] = box ? box[i] : -1, blits[nblits].colour[i] = colour[i];
+	}
+	nblits++;
+}
+
+static uint8_t menu_session[0x40], menu_gui[0x200];
+
+static volatile int no_session;
+
+static void *stub_session(void *mgr)
+{
+	(void)mgr;
+	return no_session ? NULL : menu_session;
+}
+
+static uint8_t hud[0x100];
+static volatile int hud_asked;
+
+static void *stub_hud(void)
+{
+	hud_asked++;
+	return hud;
+}
+
+// a running game with no menu open
+static void in_game_session(void)
+{
+	static uint8_t mgr[0x40];
+	memset(menu_gui, 0, sizeof menu_gui);
+	*(uint32_t *)0x09182dd0 = (uint32_t)mgr;
+	*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
+	redirect(0x086041d0, stub_session);
+	redirect(0x085e8920, stub_hud);
+	redirect(0x088ff7b0, stub_blit);
+}
+
 static void test_battle_bars_d3d(uint32_t fn)
 {
 	uint8_t *battle = (uint8_t *)tg->battle;
@@ -481,6 +529,7 @@ static void test_battle_bars(uint32_t fn)
 		test_battle_bars_d3d(fn);
 		return;
 	}
+	in_game_session();
 	uint8_t *battle = (uint8_t *)tg->battle;
 	uint32_t *cutscenes = (uint32_t *)tg->cutscenes;
 	static const uint32_t want[6][5] = {
@@ -706,56 +755,18 @@ static void test_min_step(void)
 		}
 }
 
-struct blit {
-	float box[4], colour[4];
-};
-static volatile struct blit blits[4];
-static volatile int nblits;
-
-STUB static void stub_blit(uint32_t ctx, uint32_t src, uint32_t dst, uint32_t shader, uint32_t sbox,
-			   float *box, float *colour, uint32_t flag)
-{
-	(void)ctx, (void)src, (void)dst, (void)shader, (void)sbox, (void)flag;
-	if (nblits < 4) {
-		for (int i = 0; i < 4; i++)
-			blits[nblits].box[i] = box ? box[i] : -1, blits[nblits].colour[i] = colour[i];
-	}
-	nblits++;
-}
-
-static uint8_t menu_session[0x40], menu_gui[0x200];
-
-static void *stub_session(void *mgr)
-{
-	(void)mgr;
-	return menu_session;
-}
-
-static uint8_t hud[0x100];
-static volatile int hud_asked;
-
-static void *stub_hud(void)
-{
-	hud_asked++;
-	return hud;
-}
-
 static void test_menu_bars(uint32_t fn)
 {
 	if (strcmp(tg->name, "cq1-81338-linux") != 0)
 		return;
-	static uint8_t mgr[0x40], ctx[0x1400];
+	static uint8_t ctx[0x1400];
 	static const char *names[6] = {"stamp_shop", "notebook", "pause", "cutscene_pause", "char_select", "sell_screen"};
 	static const float want[6][4] = {
 		{0, 0, 0, 0.725f}, {0, 0, 0, 0.725f}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 1}, {0.4f, 0.4f, 0.4f, 1},
 	};
 	static const uint32_t scissors[3][2] = {{0, 440}, {3000, 440}, {0, 3440}};
 	render_ctx = (uint32_t)ctx;
-	*(uint32_t *)0x09182dd0 = (uint32_t)mgr;
-	*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
-	redirect(0x086041d0, stub_session);
-	redirect(0x085e8920, stub_hud);
-	redirect(0x088ff7b0, stub_blit);
+	in_game_session();
 	*(uint8_t *)tg->battle = 0;
 	for (int k = 0; k < 6; k++) {
 		memset(menu_gui, 0, sizeof menu_gui);
@@ -814,6 +825,20 @@ static void test_menu_bars(uint32_t fn)
 	nblits = 0;
 	n = bars_drawn(fn, 3440, 1440);
 	expect("menu_bars_none_without_menu", nblits == 0 && n == 0, "blits=%d calls=%d", nblits, n);
+	for (int c = 0; c < 2; c++) {
+		if (c == 0)
+			no_session = 1;
+		else
+			*(uint32_t *)(menu_session + 0x14) = 0;
+		nblits = 0;
+		n = bars_drawn(fn, 3440, 1440);
+		int black = n == 6 && nblits == 0 && calls[2].kind == 'c' && calls[4].kind == 'c';
+		for (int i = 0; black && i < 4; i++)
+			black = calls[2].colour[i] == (i == 3) && calls[4].colour[i] == (i == 3);
+		expect(c == 0 ? "menu_bars_black_without_session" : "menu_bars_black_without_game", black, "calls=%d blits=%d", n, nblits);
+		no_session = 0;
+		*(uint32_t *)(menu_session + 0x14) = (uint32_t)menu_gui;
+	}
 	*(uint32_t *)0x09182dd0 = 0;
 	render_ctx = RENDER_CONTEXT;
 }

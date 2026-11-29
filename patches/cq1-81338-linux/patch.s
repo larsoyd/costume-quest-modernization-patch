@@ -841,6 +841,7 @@ min_climb_y:
 	.float	0.025
 	.section .cave_e,"ax"
 # the bars take the backdrop of whichever in-game menu is drawing
+# and stay black while no game runs, as nothing else draws there
 menu_bars:
 	mov	eax, [esi+0x3c]
 	cmp	eax, [esp+4]
@@ -855,18 +856,20 @@ pause_bars:
 	pushad
 	mov	ebp, edx
 	mov	edi, ecx
+	mov	ecx, 4
 	mov	eax, ds:0x09182dd0
 	test	eax, eax
-	jz	9f
+	jz	1f
 	sub	esp, 12
 	mov	[esp], eax
 	call	0x086041d0
 	add	esp, 12
+	mov	ecx, 4
 	test	eax, eax
-	jz	9f
+	jz	1f
 	mov	eax, [eax+0x14]
 	test	eax, eax
-	jz	9f
+	jz	1f
 	xor	ecx, ecx
 2:
 	cmp	ebx, [eax+ecx*4+0x14c]

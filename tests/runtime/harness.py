@@ -598,9 +598,25 @@ def scenario_costume_chooser(cli, hz, out_dir):
     return 0 if ok else 1
 
 
+def scenario_quit_to_menu(cli, hz, out_dir):
+    enter_game_from_menu(cli, hz, out_dir)
+    cli.wait_frames(hz)
+    ok_lua, res = cli.lua("app.DoQuitToMenu() return 'ok'")
+    cli.wait_until(lambda: cli.status().get("in_world", 1) == 0, timeout=20.0, step_frames=max(6, hz // 15), label="main menu")
+    cli.wait_frames(hz * 2)
+    path = os.path.join(out_dir, "quit_menu.ppm")
+    w, h, _, _ = cli.dump(path)
+    img = read_ppm(path).astype(float)
+    left = (w - h * 16 // 9) // 2
+    bars = np.concatenate([img[:, : left - 2], img[:, w - left + 2:]], axis=1)
+    ok = ok_lua and bars.max() <= 2
+    print(f"[assert] quit_menu_bars_black result={'PASS' if ok else 'FAIL'} bar_mean={bars.mean():.2f} bar_max={bars.max():.0f}")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=["battle", "battle_block", "costume_chooser", "house2", "menu_bars", "npc_route", "pad_late", "pause_hotplug", "squirrel", "stairs"])
+    ap.add_argument("scenario", choices=["battle", "battle_block", "costume_chooser", "house2", "menu_bars", "npc_route", "pad_late", "pause_hotplug", "quit_to_menu", "squirrel", "stairs"])
     ap.add_argument("--sock", default=os.environ.get("CQ_SOCK", ""))
     ap.add_argument("--out", default=os.environ.get("CQ_OUT", "."))
     ap.add_argument("--w", type=int, default=int(os.environ.get("CQ_W", "3440")))
@@ -618,6 +634,8 @@ def main():
             rc = scenario_menu_bars(cli, args.hz, args.out)
         elif args.scenario == "npc_route":
             rc = scenario_npc_route(cli, args.hz, args.out)
+        elif args.scenario == "quit_to_menu":
+            rc = scenario_quit_to_menu(cli, args.hz, args.out)
         elif args.scenario == "squirrel":
             rc = scenario_squirrel(cli, args.hz, args.out)
         elif args.scenario == "pad_late":
