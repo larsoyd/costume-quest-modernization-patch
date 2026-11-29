@@ -1,6 +1,6 @@
-# <p align="center">Costume Quest (2011) Modernization Patch</p>
+# <p align="center">Costume Quest Modernization Patch</p>
 
-<p align="center"><b>A modernization patch for Double Fine's Costume Quest (2011).</b></p>
+<p align="center"><b>Brings Ultrawide Resolutions, High Refresh rates and other bug fixes to help preserve Double Fine's Costume Quest (2011)</b></p>
 
 <table align="center">
   <tr><td align="center">
