@@ -1,12 +1,16 @@
 function Controller()
 {
+    // the configured folder is a linux one, unless the command line chose another
+    if (systemInfo.kernelType == "winnt" && installer.value("TargetDir").indexOf("/.local/share/") >= 0)
+        installer.setValue("TargetDir", installer.value("ApplicationsDirUser") + "/costume-quest-modernization-patch");
     if (installer.isInstaller() && installer.isCommandLineInstance())
         removeEarlier();
 }
 
 function earlierTool()
 {
-    return installer.value("TargetDir") + "/uninstall-modernization-patch";
+    var exe = systemInfo.kernelType == "winnt" ? ".exe" : "";
+    return installer.value("TargetDir") + "/uninstall-modernization-patch" + exe;
 }
 
 // an old install holds the folder, its uninstaller restores the game first
@@ -30,8 +34,8 @@ Controller.prototype.IntroductionPageCallback = function()
         "An earlier install of this fix was found. It is removed first, which puts the original game file back " +
         "before the new one is patched.<br><br>" : "";
     page.MessageLabel.setText(
-        "This installs a fix for the Linux version of Costume Quest so it plays properly on screens wider " +
-        "than 16:9, such as 3440x1440, and so controllers work.<br><br>" +
+        "This installs a fix for Costume Quest so it plays properly on screens wider than 16:9, such as " +
+        "3440x1440, and runs at your screen's refresh rate.<br><br>" +
         "It changes the game's own program file in your Steam folder and keeps a copy of the original. " +
         "You can undo it at any time with the uninstaller this setup leaves behind.<br><br>" + earlier +
         "Please quit the game before you continue.");

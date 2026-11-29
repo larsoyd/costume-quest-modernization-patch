@@ -39,8 +39,18 @@ jobs:
             awk -F'\t' 'NF != 4 || ($1 % 4) != 0 { print FILENAME ": " NR; bad = 1 } END { exit bad }' "$t"
             echo "[ci] table=$t rows=$(wc -l < "$t")"
           done
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: engine tests
+        run: go vet ./... && go test ./...
   release:
-    needs: test
+    needs: [test, test-windows]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,18 +69,36 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/linux/$name/cq-modernize ./cmd/cq-modernize
           cp -r install.sh uninstall.sh lib patches LICENSE README.md dist/linux/$name/
           tar -C dist/linux -czf dist/$name-linux.tar.gz $name
-          (cd dist && sha256sum $name-linux.tar.gz | tee SHA256SUMS)
+          mkdir -p dist/windows/$name
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-s -o dist/windows/$name/cq-modernize.exe ./cmd/cq-modernize
+          cp LICENSE README.md dist/windows/$name/
+          (cd dist/windows && zip -qr ../$name-windows.zip $name)
+          (cd dist && sha256sum $name-linux.tar.gz $name-windows.zip | tee SHA256SUMS)
       - name: attach to draft release
         if: inputs.release != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release }}" dist/*.tar.gz dist/SHA256SUMS --clobber
+        run: gh release upload "${{ inputs.release }}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber
   installer:
-    runs-on: ubuntu-22.04
-    needs: test
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            host: linux
+            exe: ''
+            out: run
+          - os: windows-latest
+            host: windows
+            exe: .exe
+            out: exe
+    runs-on: ${{ matrix.os }}
+    needs: [test, test-windows]
     permissions:
       contents: write
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -81,24 +109,28 @@ jobs:
           set -euo pipefail
           pkg=installer/packages/io.github.larsoyd.cqmodernization
           mkdir -p "$pkg/data"
-          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$pkg/data/cq-modernize" ./cmd/cq-modernize
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$pkg/data/cq-modernize${{ matrix.exe }}" ./cmd/cq-modernize
           cp README.md LICENSE "$pkg/data/"
+      - name: qt libraries
+        if: matrix.host == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libgl1 libfontconfig1 libdbus-1-3
       - name: installer framework
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libgl1 libfontconfig1 libdbus-1-3
-          python3 -m pip install --quiet aqtinstall
-          tool=$(python3 -m aqt list-tool linux desktop tools_ifw | grep -o 'qt.tools.ifw.[0-9]*' | sort -V | tail -1)
-          python3 -m aqt install-tool linux desktop tools_ifw "$tool" --outputdir "$RUNNER_TEMP/qt"
-          echo "IFW_BIN=$(dirname "$(find "$RUNNER_TEMP/qt" -name binarycreator -type f | head -1)")" >> "$GITHUB_ENV"
+          python3 -m pip install --quiet aqtinstall || python -m pip install --quiet aqtinstall
+          py=$(command -v python3 || command -v python)
+          tool=$("$py" -m aqt list-tool ${{ matrix.host }} desktop tools_ifw | grep -o 'qt.tools.ifw.[0-9]*' | sort -V | tail -1)
+          "$py" -m aqt install-tool ${{ matrix.host }} desktop tools_ifw "$tool" --outputdir "$RUNNER_TEMP/qt"
+          echo "IFW_BIN=$(dirname "$(find "$RUNNER_TEMP/qt" -name 'binarycreator${{ matrix.exe }}' -type f | head -1)")" >> "$GITHUB_ENV"
       - name: build
         run: |
           set -euo pipefail
           v=$(sed -n 's#.*<Version>\(.*\)</Version>.*#\1#p' installer/config/config.xml)
-          echo "OUT=CostumeQuest-ModernizationPatch-$v.run" >> "$GITHUB_ENV"
-          "$IFW_BIN/binarycreator" --offline-only -c installer/config/config.xml -p installer/packages "CostumeQuest-ModernizationPatch-$v.run"
-          sha256sum "CostumeQuest-ModernizationPatch-$v.run"
+          echo "OUT=CostumeQuest-ModernizationPatch-$v.${{ matrix.out }}" >> "$GITHUB_ENV"
+          "$IFW_BIN/binarycreator${{ matrix.exe }}" --offline-only -c installer/config/config.xml -p installer/packages "CostumeQuest-ModernizationPatch-$v.${{ matrix.out }}"
+          sha256sum "CostumeQuest-ModernizationPatch-$v.${{ matrix.out }}"
       - name: attach to draft release
         if: github.event_name == 'workflow_dispatch' && inputs.release != ''
         env:
