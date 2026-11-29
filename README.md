@@ -45,6 +45,8 @@ If the installer refuses your copy, verify the game files in Steam and try again
 
 The installers are on the [releases page](https://github.com/larsoyd/costume-quest-modernization-patch/releases). The game must not be running.
 
+#### Linux
+
 Download `CostumeQuest-ModernizationPatch-1.1.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
 ```sh
@@ -95,6 +97,8 @@ Either way the original executable and your previous settings come back. If the 
 ## Without the tool
 
 The same patch as a shell script, with nothing to install:
+
+#### Linux
 
 ```sh
 git clone https://github.com/larsoyd/costume-quest-modernization-patch
