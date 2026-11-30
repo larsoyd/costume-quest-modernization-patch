@@ -20,6 +20,8 @@ The primary goal of the patch is to make the game run correctly and smoothly on 
 
 Aside from the main features, there has also been various bug fixes. While most relate to the removal of the FPS limit, there is also a fix for controllers on Linux and a fix for one bug that has probably existed in the game since release. There appears to be a particle loading bug that cause hitches when loading  new area with new lighting and weather effects. This bug may be behind many of the mysterious hitches occurring throughout the game. The patch reduces the lag of these areas by 81%. Read more about how it and everything else works here: [docs/how-it-works.md](docs/how-it-works.md), and how the patch is tested in [docs/testing.md](docs/testing.md).
 
+---
+
 This is an unofficial fix. It ships no game code or assets. The installer only changes the game executable you already have from Steam and keeps a backup of the original. It can be undone with the uninstaller or by verifying the game files in Steam.
 
 **NB:** The GOG release and any other release on PC have not been tested and are **not officially supported**. If you wish to try them their executables must be manually located, but any changes to their binaries will make the installer error out. This patch requires that the binary is consistent with where it makes its changes, so brute forcing it would likely not work. I have no plans to port this patch to any unsupported release.
