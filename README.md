@@ -45,36 +45,19 @@ If the installer refuses your copy, verify the game files in Steam and try again
 
 The installers are on the [releases page](https://github.com/larsoyd/costume-quest-modernization-patch/releases). The game must not be running.
 
-#### Linux
-
-Download `CostumeQuest-ModernizationPatch-1.2.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
-
-```sh
-chmod +x CostumeQuest-ModernizationPatch-1.2.0.run
-./CostumeQuest-ModernizationPatch-1.2.0.run
-```
-
 It asks for two things:
 
 - The game folder. It fills this in when the game is in the default Steam library, otherwise use Browse.
 - The resolution and refresh rate. They are filled in from your main screen. Leave the size empty to keep the game's own settings. The game has to have been started once so it has saved its settings.
 
-It puts a small tool and an uninstaller in `~/.local/share/costume-quest-modernization-patch`, then:
+It puts a small config tool for changing the resolution and refresh rate outside of the game and an uninstaller in your system directory and then:
 
-1. Checks the checksum of `Cq.bin.x86`, or `Cq.exe` when Steam runs the Windows version through Proton. It stops if the file is a version it doesn't know.
+1. Checks the checksum of `Cq.bin.x86`, or `Cq.exe`. It stops if the file is a version it doesn't know.
 2. Copies the original to `Cq.bin.x86.cqmod-original` (or `Cq.exe.cqmod-original`) and checks the copy.
 3. Builds the patched file next to the game, checks its checksum and moves it into place.
-4. Writes the resolution and refresh rate to the game's settings and keeps the previous ones.
+4. Writes the resolution and refresh rate to the game's settings and keeps the previous ones as a backup.
 
-The release also has `CostumeQuest-ModernizationPatch-linux.tar.gz` with the same tool for a terminal:
-
-```sh
-tar xf CostumeQuest-ModernizationPatch-linux.tar.gz
-cd CostumeQuest-ModernizationPatch
-./cq-modernize install
-```
-
-It finds the game in your Steam libraries, including extra library folders and Flatpak Steam. Add `--game-dir` with the game folder if it finds more than one copy or none.
+---
 
 #### Windows
 
@@ -86,7 +69,28 @@ For a terminal, `CostumeQuest-ModernizationPatch-windows.zip` has the same tool:
 cq-modernize.exe install
 ```
 
-It finds Steam through the registry and its library folders. Connect your controller before you start the game: the Windows version only looks for controllers when it starts.
+It finds Steam through the registry and its library folders. **NB:** One thing I noticed in my test is that you need to connect your controller before you start the game, unlike Linux the Windows version only looks for controllers when it starts.
+
+---
+
+#### Linux
+
+Download `CostumeQuest-ModernizationPatch-1.2.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
+
+```sh
+chmod +x CostumeQuest-ModernizationPatch-1.2.0.run
+./CostumeQuest-ModernizationPatch-1.2.0.run
+```
+
+The release also has `CostumeQuest-ModernizationPatch-linux.tar.gz` with the same tool for a terminal:
+
+```sh
+tar xf CostumeQuest-ModernizationPatch-linux.tar.gz
+cd CostumeQuest-ModernizationPatch
+./cq-modernize install
+```
+
+It finds the game in your Steam libraries, including extra library folders and Flatpak Steam. Add `--game-dir` with the game folder if it finds more than one copy or none.
 
 ## Resolution and refresh rate
 
@@ -108,7 +112,7 @@ Either way the original executable and your previous settings come back. If the 
 
 ## Without the tool
 
-The same patch as a shell script, with nothing to install:
+The same patch exists on Linux for the Linux version of the game as a shell script, with nothing to install:
 
 #### Linux
 
