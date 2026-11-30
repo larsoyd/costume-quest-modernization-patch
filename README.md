@@ -50,7 +50,7 @@ It asks for two things:
 - The game folder. It fills this in when the game is in the default Steam library, otherwise use Browse.
 - The resolution and refresh rate. They are filled in from your main screen. Leave the size empty to keep the game's own settings. The game has to have been started once so it has saved its settings.
 
-It puts a small config tool for changing the resolution and refresh rate outside of the game and an uninstaller in your system directory and then:
+It puts a small config tool for changing the resolution and refresh rate outside of the game and an uninstaller in your system directory (see below for path) and then:
 
 1. Checks the checksum of `Cq.bin.x86`, or `Cq.exe`. It stops if the file is a version it doesn't know.
 2. Copies the original to `Cq.bin.x86.cqmod-original` (or `Cq.exe.cqmod-original`) and checks the copy.
@@ -61,7 +61,7 @@ It puts a small config tool for changing the resolution and refresh rate outside
 
 #### Windows
 
-Download `CostumeQuest-ModernizationPatch-1.2.0.exe` and run it. It asks the same two questions and works the same way on `Cq.exe`, and puts the tool and its uninstaller in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`.
+Download `CostumeQuest-ModernizationPatch-1.2.0.exe` and run it. It asks the two questions and then patches `Cq.exe`. It puts the tool and its uninstaller in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`.
 
 For a terminal, `CostumeQuest-ModernizationPatch-windows.zip` has the same tool:
 
