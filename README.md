@@ -14,9 +14,9 @@
   <a href="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/larsoyd/costume-quest-modernization-patch/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows** that makes it play properly on modern systems. 
+The Costume Quest Modernization Patch or the Costume Quest Ultrawide Fix is a binary patch for [Costume Quest](https://www.pcgamingwiki.com/wiki/Costume_Quest) (Steam) on **Linux** and **Windows** that makes it play properly on modern systems. The macOS version is not supported.
 
-The primary goal of the patch is to make the game run correctly and smoothly on modern screens. The patch achieves this by fixing the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440 with added tweaks of various elements so that the game works as expected on ultrawides. This includes extending the dimming behind the inventory screen, resizing the border around the battle screen and much morse. The patch also fixes the game's hard limit on 30 fps so it can run at your screen's high refresh rate.
+The primary goal of the patch is to make the game run correctly and smoothly on modern screens. The patch achieves this by fixing the broken HUD on screens wider than 16:9, such as 2560x1080, 3440x1440 and 5120x1440 with added tweaks of various elements so that the game works as expected on ultrawides. This includes extending the dimming behind the inventory screen, resizing the border around the battle screen and much morse. The patch also fixes the game's hard limit on 30 fps so it can run at your screen's high refresh rate with uncapped framerates.
 
 Aside from the main features, there has also been various bug fixes. While most relate to the removal of the FPS limit, there is also a fix for controllers on Linux and a fix for one bug that has probably existed in the game since release. There appears to be a particle loading bug that cause hitches when loading  new area with new lighting and weather effects. This bug may be behind many of the mysterious hitches occurring throughout the game. The patch reduces the lag of these areas by 81%. Read more about how it and everything else works here: [docs/how-it-works.md](docs/how-it-works.md), and how the patch is tested in [docs/testing.md](docs/testing.md).
 
@@ -27,7 +27,7 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 
 ## Requirements
 
-- Costume Quest from Steam (app 115100, build 81338), either the native **Linux** version or the **Windows** version. The Windows version can also run on Linux through Proton.
+- Costume Quest from Steam (app 115100, build 81338), either the native **Linux** version or the **Windows** version. The GOG version is not officially supported for now. The Windows version can also run on Linux through Proton.
 - A 64-bit Linux desktop or 64-bit Windows.
 
 The fix only works with these executables, which the installer checks:
