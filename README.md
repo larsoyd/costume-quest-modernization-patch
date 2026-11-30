@@ -63,7 +63,7 @@ It puts a small config tool for changing the resolution and refresh rate outside
 
 #### Windows
 
-Download `CostumeQuest-ModernizationPatch-1.2.0.exe` and run it. It asks the two questions and then patches `Cq.exe`. It puts the tool and its uninstaller in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`.
+Download `CostumeQuest-ModernizationPatch-1.2.0.exe` from the [releases page](https://github.com/larsoyd/costume-quest-modernization-patch/releases) and run it. It asks the two questions and then patches `Cq.exe`. It puts the tool and its uninstaller in `%LOCALAPPDATA%\Programs\costume-quest-modernization-patch`.
 
 For a terminal, `CostumeQuest-ModernizationPatch-windows.zip` has the same tool:
 
@@ -77,7 +77,7 @@ It finds Steam through the registry and its library folders. **NB:** One thing I
 
 #### Linux
 
-Download `CostumeQuest-ModernizationPatch-1.2.0.run`. A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
+Download `CostumeQuest-ModernizationPatch-1.2.0.run` from the [releases page](https://github.com/larsoyd/costume-quest-modernization-patch/releases). A downloaded file is never marked as a program, so mark it in your file manager (Properties > Permissions) or run:
 
 ```sh
 chmod +x CostumeQuest-ModernizationPatch-1.2.0.run
