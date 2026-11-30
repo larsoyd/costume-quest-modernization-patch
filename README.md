@@ -27,7 +27,7 @@ This is an unofficial fix. It ships no game code or assets. The installer only c
 
 ## Requirements
 
-- Costume Quest from Steam (app 115100, build 81338), either the native **Linux** version or the **Windows** version. The GOG version is not officially supported for now. The Windows version can also run on Linux through Proton.
+- Costume Quest from Steam (app 115100, build 81338), either the native **Linux** version or the **Windows** version. The GOG version has not been tested and must be manually located. The Windows version can also run on Linux through Proton.
 - A 64-bit Linux desktop or 64-bit Windows.
 
 The fix only works with these executables, which the installer checks:
