@@ -1,6 +1,6 @@
 # <p align="center">Costume Quest Uncap Framerate & Ultrawide Fix</p>
 
-<p align="center"><b>A Patch Set for Double Fine's Costume Quest (2011)</b></p>
+<p align="center"><b>A Patch Set for Double Fine's Costume Quest (2011) for Linux & Windows on Steam</b></p>
 
 <table align="center">
   <tr><td align="center">
