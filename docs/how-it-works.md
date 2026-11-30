@@ -55,7 +55,7 @@ Each area of the town has its own weather and lighting, and crossing into a new 
 
 The warm-up is most likely meant to be capped at 90 seconds but because the code has the wrong symbol for this, its in reverse. A reversed comparison makes 90 seconds the minimum instead, so an effect authored for say 20 seconds is always forced to run for 90. This causes hitches like large fog effects in the countryside costing up to 130 ms in one frame. The game had this freeze at 30 fps too but at higher refresh rates it is more noticeable.
 
-The fix reverses that comparison in the particle and the ribbon variants which is most likely what was originally intention, so each effect uses its own warm-up time up to 90 seconds. The fog effects live about 13 seconds, so 20 seconds still shows them settled, and the freeze drops to about 20 ms at the same crossing.
+The fix reverses that comparison in the particle and the ribbon variants which is most likely what the originally intention was, so each effect uses its own warm-up time up to 90 seconds. The fog effects live about 13 seconds, so 20 seconds still shows them settled, and the freeze drops to about 20 ms at the same crossing.
 
 ## Building the patch
 
