@@ -136,7 +136,7 @@ cd costume-quest-modernization-patch
 ## Notes
 
 - Known issue: on wider resolutions you can see some things at the edges of the screen that are normally hidden, for example in cutscenes or behind buildings into no man's land at the edges of the world. This is an accepted regression.
-- As of Nov 2026 only 3440x1440 with 180Hz on Linux has been tested extensively, with a single boot test on Windows and unit tests for others. I have completed the game with this patch set and only cosmetic regressions as mentioned above exists, everything else including finishing the game works. YMMV on anything else, though, so testing and reports are welcome.
+- As of Nov 2026 only 3440x1440 with 180Hz on Linux has been tested extensively, with a single boot test on Windows and unit tests for others. I have played the game to completion with this patch set on Linux and only cosmetic regressions as mentioned above exists, everything else works with zero regressions on an unlocked framerate. YMMV on anything else, though, so testing and reports are welcome.
 
 ## Credits
 
